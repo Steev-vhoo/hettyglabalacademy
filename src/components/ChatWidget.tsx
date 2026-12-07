@@ -40,7 +40,7 @@ export function ChatWidget() {
   }, [open]);
 
   return (
-    <div className="fixed right-4 bottom-4 z-50 flex flex-col items-end gap-3 sm:right-5 sm:bottom-5">
+    <div data-chat-open={open} className="fixed right-4 bottom-4 z-50 flex flex-col items-end gap-3 sm:right-5 sm:bottom-5">
       {open && (
         <div ref={panel} role="dialog" aria-label="Chat with Hetty Global Academy" className="w-[min(360px,calc(100vw-2rem))] animate-pop overflow-hidden rounded-[24px] bg-white shadow-2xl ring-1 ring-black/5">
           <div className="flex items-center gap-3 bg-burgundy p-4 text-white">
