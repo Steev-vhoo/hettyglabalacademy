@@ -119,7 +119,7 @@ export default async function Home() {
             </div>
             <h2 className="text-2xl leading-snug">Popular videos from @{site.social.tiktokHandle} on exams and life abroad</h2>
             <div className="relative mt-auto">
-              <Photo m={media.connect} tone="ivory" className="aspect-[4/3] rounded-2xl" />
+              <Photo m={media.videos} tone="ivory" className="aspect-[4/3] rounded-2xl" />
               <span className="absolute inset-0 grid place-items-center"><span className="grid size-14 place-items-center rounded-full bg-burgundy text-gold shadow-lg"><Play className="ml-1 size-6" /></span></span>
             </div>
           </Link>
