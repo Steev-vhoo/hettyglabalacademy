@@ -94,7 +94,7 @@ export default function AboutPage() {
             </p>
           </div>
           <div data-reveal="right" className="relative">
-            <Photo m={media.program.mentorship} className="aspect-[4/3] rounded-[120px_40px_40px_40px]" />
+            <Photo m={media.story} className="aspect-[4/3] rounded-[120px_40px_40px_40px]" />
             <span className="absolute bottom-4 left-4 rounded-full bg-white/95 px-4 py-2 text-xs font-semibold text-charcoal">Ghana · Africa · Canada · Worldwide</span>
           </div>
         </div>

@@ -8,59 +8,50 @@ import { whatsappLink } from "@/lib/site";
 import { Photo, Sparkle } from "./brand";
 import { Check, Close } from "./icons";
 
-const DISMISS_KEY = "hga-booking-popup-dismissed";
-const SHOWN_KEY = "hga-booking-popup-shown";
-const DISMISS_DAYS = 7;
-const DELAY_MS = 12_000;
+const INTERVAL_MS = 30_000;
 const SKIP = ["/book", "/admin", "/account", "/login", "/register", "/privacy", "/terms"];
 
-const store = {
-  get: (s: Storage, k: string) => { try { return s.getItem(k); } catch { return null; } },
-  set: (s: Storage, k: string, v: string) => { try { s.setItem(k, v); } catch { /* storage blocked: just show less often */ } },
-};
+/** True while the visitor is busy, so the pop-up waits instead of interrupting. */
+function visitorIsBusy(dialog: HTMLDialogElement) {
+  if (document.hidden || dialog.open || document.querySelector("dialog[open]")) return true; // other tab / another dialog
+  if (document.querySelector('[data-chat-open="true"]')) return true; // chat panel open
+  const el = document.activeElement;
+  return !!el && el.matches("input, textarea, select, [contenteditable='true']"); // typing in a form
+}
 
 /**
- * Invites first-time visitors to book a one-on-one session.
- * Shows once per visit — after 12 seconds, after scrolling ~45% of a page, or when the mouse heads for the
- * browser tabs — and stays away for 7 days once closed.
+ * Invites visitors to book a one-on-one session.
+ * Appears 30 seconds after a page loads, then again 30 seconds after each time it is closed.
+ * If the visitor is typing, chatting or on another tab when it's due, it waits and tries again 30 seconds later.
+ * Never shown on the booking, account, admin, sign-in or policy pages.
  */
 export function BookingPopup() {
   const path = usePathname();
   const ref = useRef<HTMLDialogElement>(null);
 
-  const close = useCallback(() => {
-    store.set(localStorage, DISMISS_KEY, String(Date.now()));
-    ref.current?.close();
-  }, []);
+  const close = useCallback(() => ref.current?.close(), []);
 
   useEffect(() => {
-    if (SKIP.some((p) => path.startsWith(p))) return;
-    if (store.get(sessionStorage, SHOWN_KEY)) return;
-    const dismissed = Number(store.get(localStorage, DISMISS_KEY) || 0);
-    if (Date.now() - dismissed < DISMISS_DAYS * 86400_000) return;
+    const dialog = ref.current;
+    if (!dialog || SKIP.some((p) => path.startsWith(p))) return;
 
-    let done = false;
-    const open = () => {
-      if (done || !ref.current || ref.current.open || document.querySelector("dialog[open]")) return;
-      done = true;
-      store.set(sessionStorage, SHOWN_KEY, "1");
-      ref.current.showModal();
-      cleanup();
-    };
-    const onScroll = () => {
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      if (max > 0 && window.scrollY / max > 0.45) open();
-    };
-    const onLeave = (e: MouseEvent) => { if (e.clientY <= 0) open(); };
-    const timer = window.setTimeout(open, DELAY_MS);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    document.addEventListener("mouseout", onLeave);
-    function cleanup() {
+    let timer = 0;
+    const schedule = () => {
       window.clearTimeout(timer);
-      window.removeEventListener("scroll", onScroll);
-      document.removeEventListener("mouseout", onLeave);
+      timer = window.setTimeout(tryOpen, INTERVAL_MS);
+    };
+    function tryOpen() {
+      if (!dialog) return;
+      if (visitorIsBusy(dialog)) return schedule();
+      dialog.showModal();
     }
-    return cleanup;
+    dialog.addEventListener("close", schedule); // closed by button, Escape, backdrop or a link → next one in 30s
+    schedule();
+    return () => {
+      window.clearTimeout(timer);
+      dialog.removeEventListener("close", schedule);
+      if (dialog.open) dialog.close();
+    };
   }, [path]);
 
   return (

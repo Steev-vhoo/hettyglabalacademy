@@ -66,7 +66,7 @@ Confirmation and notification emails use SMTP. Any provider works: Google Worksp
 ## 7. Content still needed from Harriet (`TODO(client)`)
 
 - Logo as a transparent PNG or SVG (the current file has a cream background)
-- More photos (classes, students; two photos of Harriet are already in `public/images/`) — save them in `public/images/` and set each `src` in `src/lib/media.ts` (until then the site shows designed brand panels in those spots)
+- More photos (classes, students; three portraits of Harriet are already in `public/images/`) — save them in `public/images/` and set each `src` in `src/lib/media.ts` (until then the site shows designed brand panels in those spots)
 - Her story for the About page; testimonials with permission (`src/lib/content.ts` — the section stays hidden until added)
 - Final prices, course dates and seat numbers
 - WhatsApp number, Instagram/Facebook links
