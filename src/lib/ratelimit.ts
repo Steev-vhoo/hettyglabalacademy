@@ -1,20 +1,18 @@
 import "server-only";
 import { headers } from "next/headers";
+import { clientIp, SlidingWindowLimiter } from "./ratelimit-core";
 
 /**
  * Small in-memory limiter for sign-in, registration and form spam.
  * Per server instance only — enough for a small site; move to Redis/Upstash if traffic grows.
  */
-const hits = new Map<string, number[]>();
+const limiter = new SlidingWindowLimiter();
 
-export async function rateLimited(bucket: string, max: number, windowMs: number) {
-  const h = await headers();
-  const ip = h.get("x-forwarded-for")?.split(",")[0].trim() || h.get("x-real-ip") || "local";
-  const key = `${bucket}:${ip}`;
-  const now = Date.now();
-  const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
-  recent.push(now);
-  hits.set(key, recent);
-  if (hits.size > 5000) hits.clear();
-  return recent.length > max;
+/**
+ * True when this request is over the limit for `bucket`. Keyed by the client's IP, or by `id`
+ * (e.g. the email being signed in to) when given.
+ */
+export async function rateLimited(bucket: string, max: number, windowMs: number, id?: string) {
+  const who = id ?? clientIp(await headers());
+  return limiter.hit(`${bucket}:${who}`, max, windowMs);
 }

@@ -3,7 +3,8 @@
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { createBooking } from "@/actions/booking";
 import { initialState } from "@/actions/types";
-import { money } from "@/lib/format";
+import { money, priceLabel } from "@/lib/format";
+import { isFree, priceFor } from "@/lib/pricing";
 import { Notice } from "../ui";
 import { Lock } from "../icons";
 import { FieldError, SubmitButton } from "./SubmitButton";
@@ -32,12 +33,6 @@ type Props = {
   providers: { paystack: boolean; stripe: boolean };
   cancelled?: boolean;
 };
-
-const priceLabel = (s: ServiceOption) => {
-  if (isFree(s)) return "Free";
-  return [s.priceGHS != null && money(s.priceGHS, "GHS"), s.priceCAD != null && money(s.priceCAD, "CAD")].filter(Boolean).join(" · ");
-};
-const isFree = (s: ServiceOption) => s.priceGHS === 0 || s.priceCAD === 0 || (s.priceGHS == null && s.priceCAD == null);
 
 export function BookingForm({ services, initialSlug, prefill, providers, cancelled }: Props) {
   const [state, action] = useActionState(createBooking, initialState);
@@ -83,9 +78,9 @@ export function BookingForm({ services, initialSlug, prefill, providers, cancell
 
   const payOptions = service && !isFree(service)
     ? ([
-        { id: "paystack", label: "Mobile Money or card (GHS)", note: "via Paystack — MTN MoMo, Telecel Cash, AirtelTigo, Visa, Mastercard", price: service.priceGHS, on: providers.paystack },
-        { id: "stripe", label: "International card (CAD)", note: "via Stripe — Visa, Mastercard, Amex, Apple Pay, Google Pay", price: service.priceCAD, on: providers.stripe },
-      ] as const).filter((p) => p.price != null && p.on)
+        { id: "paystack", label: "Mobile Money or card (GHS)", note: "via Paystack — MTN MoMo, Telecel Cash, AirtelTigo, Visa, Mastercard", price: priceFor(service, "paystack"), on: providers.paystack },
+        { id: "stripe", label: "International card (CAD)", note: "via Stripe — Visa, Mastercard, Amex, Apple Pay, Google Pay", price: priceFor(service, "stripe"), on: providers.stripe },
+      ] as const).filter((p) => p.price !== null && p.on)
     : [];
 
   return (

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { programBySlug, programs } from "@/lib/programs";
 import { getServices } from "@/lib/queries";
-import { money } from "@/lib/format";
+import { priceLabel } from "@/lib/format";
 import { site, whatsappLink } from "@/lib/site";
 import { JsonLd, SectionHeading } from "@/components/ui";
 import { Arrow, Check, programIcon } from "@/components/icons";
@@ -147,7 +147,7 @@ export default async function ProgramPage({ params }: Props) {
                   <h3 className="text-xl text-white">{s.name}</h3>
                   {s.summary && <p className="text-white/80">{s.summary}</p>}
                   <p className="font-semibold">
-                    {[s.priceGHS != null && money(s.priceGHS, "GHS"), s.priceCAD != null && money(s.priceCAD, "CAD")].filter(Boolean).join(" · ") || "Free"}
+                    {priceLabel(s)}
                   </p>
                   <Link href={`/book?service=${s.slug}`} className="btn-gold mt-auto self-start">Book <Arrow /></Link>
                 </div>

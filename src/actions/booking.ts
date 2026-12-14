@@ -3,11 +3,12 @@
 import { randomBytes } from "node:crypto";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { db } from "@/lib/db";
-import { Booking, Service, type ServiceDoc } from "@/lib/models";
+import { db, isDuplicateKey } from "@/lib/db";
+import { Booking, Service, User, type ServiceDoc, type UserDoc } from "@/lib/models";
 import { getSession } from "@/lib/auth";
-import { availableSlots, HOLD_MINUTES, notifyBooking, seatsLeft } from "@/lib/booking";
+import { availableSlots, HOLD_MINUTES, myBookingsFilter, notifyBooking, overlappingBookings, overSeatLimit, seatsLeft } from "@/lib/booking";
 import { createPaystackCheckout, createStripeCheckout, paymentsEnabled, providerCurrency, type Provider } from "@/lib/payments";
+import { isFree, priceFor } from "@/lib/pricing";
 import { rateLimited } from "@/lib/ratelimit";
 import { site } from "@/lib/site";
 import { fieldErrors, type FormState } from "./types";
@@ -55,17 +56,17 @@ export async function createBooking(_: FormState, form: FormData): Promise<FormS
     return { error: "This course is full. Message us on WhatsApp to join the waiting list." };
   }
 
-  // Price
-  const priced = (p: Provider) => (p === "paystack" ? service.priceGHS : service.priceCAD);
-  const isFree = (service.priceGHS ?? null) === 0 || (service.priceCAD ?? null) === 0 || (service.priceGHS == null && service.priceCAD == null);
+  // Price: free only when the service has no positive price in either currency.
   let provider: Provider | null = null;
-  if (!isFree) {
+  let amount = 0;
+  if (!isFree(service)) {
     provider = d.provider ?? null;
-    if (!provider || priced(provider) == null || !paymentsEnabled[provider]()) {
+    const price = provider ? priceFor(service, provider) : null;
+    if (!provider || price === null || !paymentsEnabled[provider]()) {
       return { error: "Please choose a payment option.", fields: { provider: "Choose how to pay" } };
     }
+    amount = price;
   }
-  const amount = provider ? Number(priced(provider)) : 0;
   const currency = provider ? providerCurrency[provider] : "";
   const reference = `HGA-${randomBytes(8).toString("hex").toUpperCase()}`;
   const session = await getSession();
@@ -94,8 +95,19 @@ export async function createBooking(_: FormState, form: FormData): Promise<FormS
       payment: { provider: provider ?? "none", amount, currency, reference, status: provider ? "unpaid" : "free" },
     });
   } catch (e) {
-    if ((e as { code?: number }).code === 11000) return { error: "Sorry — someone booked that time a moment ago. Please choose another." };
+    if (isDuplicateKey(e)) return { error: "Sorry — someone booked that time a moment ago. Please choose another." };
     throw e;
+  }
+
+  // The checks above are reads made before the insert, so two people submitting at once can both pass them.
+  // Re-check now that this booking exists; of two clashing bookings, the later one gives way.
+  if (service.kind === "consultation" && (await overlappingBookings(booking, { olderOnly: true })).length > 0) {
+    await Booking.deleteOne({ _id: booking._id });
+    return { error: "Sorry — someone booked that time a moment ago. Please choose another.", fields: { slot: "Choose another time" } };
+  }
+  if (service.kind === "course" && (await overSeatLimit(service, booking._id))) {
+    await Booking.deleteOne({ _id: booking._id });
+    return { error: "This course is full. Message us on WhatsApp to join the waiting list." };
   }
 
   const confirmation = `${site.url}/book/confirmation?ref=${reference}`;
@@ -119,7 +131,7 @@ export async function createBooking(_: FormState, form: FormData): Promise<FormS
     else checkoutUrl = (await createStripeCheckout(input)).url;
   } catch (e) {
     console.error("[booking] checkout failed", e);
-    await Booking.updateOne({ _id: booking._id }, { $set: { status: "cancelled", adminNotes: "Checkout could not start." }, $unset: { slotKey: 1 } });
+    await Booking.updateOne({ _id: booking._id }, { $set: { status: "cancelled", cancelledBy: "system", adminNotes: "Checkout could not start." }, $unset: { slotKey: 1 } });
     return { error: "We couldn't start the payment. Please try again, choose the other payment option, or message us on WhatsApp." };
   }
   redirect(checkoutUrl);
@@ -128,10 +140,14 @@ export async function createBooking(_: FormState, form: FormData): Promise<FormS
 export async function cancelMyBooking(id: string) {
   const session = await getSession();
   if (!session) redirect("/login");
+  if (!/^[a-f0-9]{24}$/.test(id)) return;
   await db();
-  const b = await Booking.findOne({ _id: id, $or: [{ user: session.sub }, { email: session.email }] });
+  const user = await User.findById(session.sub).lean<UserDoc>();
+  if (!user) redirect("/login");
+  const b = await Booking.findOne({ _id: id, $or: myBookingsFilter(user) });
   if (!b || !["pending", "pending_payment"].includes(b.status)) return;
   b.status = "cancelled";
+  b.cancelledBy = "student";
   b.slotKey = undefined;
   await b.save();
   await notifyBooking(b.toObject(), "cancelled");
