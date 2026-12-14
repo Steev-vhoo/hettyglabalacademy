@@ -1,0 +1,138 @@
+{
+  "_note": "Starter services (EXAMPLE prices, in pesewas/cents) and the usual 8-9 am Ghana-time hours. Used by `npm run seed` and the dashboard button Add starter services. Existing services are never changed.",
+  "services": [
+    {
+      "name": "Free discovery call",
+      "slug": "discovery-call",
+      "kind": "consultation",
+      "academy": "general",
+      "summary": "15 minutes to find the right department and plan for you.",
+      "durationMin": 15,
+      "priceGHS": 0,
+      "priceCAD": 0,
+      "order": 0
+    },
+    {
+      "name": "NCLEX-RN tutoring",
+      "slug": "nclex-tutoring",
+      "kind": "consultation",
+      "academy": "nursing",
+      "summary": "NCLEX-RN preparation and nursing exam coaching.",
+      "durationMin": 60,
+      "priceGHS": 60000,
+      "priceCAD": 6000,
+      "order": 10
+    },
+    {
+      "name": "Nursing mentorship & IEN guidance",
+      "slug": "nursing-mentorship",
+      "kind": "consultation",
+      "academy": "nursing",
+      "summary": "Clinical knowledge, registration steps and guidance for internationally educated nurses.",
+      "durationMin": 45,
+      "priceGHS": 50000,
+      "priceCAD": 5000,
+      "order": 15
+    },
+    {
+      "name": "English for beginners lesson",
+      "slug": "english-lesson",
+      "kind": "consultation",
+      "academy": "english",
+      "summary": "Speaking, writing, reading and listening at your level.",
+      "durationMin": 60,
+      "priceGHS": 40000,
+      "priceCAD": 4000,
+      "order": 20
+    },
+    {
+      "name": "CELPIP coaching",
+      "slug": "celpip-coaching",
+      "kind": "consultation",
+      "academy": "celpip",
+      "summary": "CELPIP strategies and timed practice with feedback.",
+      "durationMin": 60,
+      "priceGHS": 50000,
+      "priceCAD": 5000,
+      "order": 25
+    },
+    {
+      "name": "International career mentorship",
+      "slug": "mentorship-session",
+      "kind": "consultation",
+      "academy": "mentorship",
+      "summary": "Pathway guidance, professional development and career readiness.",
+      "durationMin": 45,
+      "priceGHS": 50000,
+      "priceCAD": 5000,
+      "order": 30
+    },
+    {
+      "name": "Interview preparation",
+      "slug": "interview-prep",
+      "kind": "consultation",
+      "academy": "mentorship",
+      "summary": "Mock interview with feedback and a follow-up plan.",
+      "durationMin": 45,
+      "priceGHS": 50000,
+      "priceCAD": 5000,
+      "order": 35
+    },
+    {
+      "name": "NCLEX-RN group course",
+      "slug": "nclex-group-course",
+      "kind": "course",
+      "academy": "nursing",
+      "summary": "Structured group course with weekly live classes.",
+      "durationMin": 60,
+      "priceGHS": 300000,
+      "priceCAD": 30000,
+      "schedule": "8 weeks · weekly live class, 8:00 am GMT",
+      "seats": 20,
+      "order": 50,
+      "active": false,
+      "formats": [
+        "group"
+      ]
+    }
+  ],
+  "settings": {
+    "timezone": "Africa/Accra",
+    "weekly": [
+      {
+        "day": 1,
+        "start": 480,
+        "end": 540
+      },
+      {
+        "day": 2,
+        "start": 480,
+        "end": 540
+      },
+      {
+        "day": 3,
+        "start": 480,
+        "end": 540
+      },
+      {
+        "day": 4,
+        "start": 480,
+        "end": 540
+      },
+      {
+        "day": 5,
+        "start": 480,
+        "end": 540
+      },
+      {
+        "day": 6,
+        "start": 480,
+        "end": 540
+      }
+    ],
+    "slotStepMin": 30,
+    "bufferMin": 15,
+    "minNoticeHours": 12,
+    "maxDaysAhead": 45
+  }
+}

@@ -5,6 +5,8 @@ import { bookings, messages, posts, users } from "@/lib/models";
 import { formatDate, money, STATUS_LABEL } from "@/lib/format";
 import { StatusPill } from "@/components/ui";
 import { AdminHeader, Panel, Stat, td, th } from "./ui";
+import { SetupChecklist } from "./SetupChecklist";
+import { setupStatus } from "@/lib/setup";
 
 export default async function AdminOverview() {
   const now = new Date();
@@ -12,7 +14,8 @@ export default async function AdminOverview() {
   const monthAgo = new Date(Date.now() - 30 * 86400_000);
   const q = db();
   const n = async (p: Promise<{ n: number }[]>) => (await p)[0]?.n ?? 0;
-  const [upcoming, pending, unread, published, drafts, students, recent, unreadMessages, revenue] = await Promise.all([
+  const [checks, upcoming, pending, unread, published, drafts, students, recent, unreadMessages, revenue] = await Promise.all([
+    setupStatus(),
     n(q.select({ n: count() }).from(bookings).where(and(eq(bookings.status, "confirmed"), gte(bookings.startsAt, now), lte(bookings.startsAt, week)))),
     n(q.select({ n: count() }).from(bookings).where(eq(bookings.status, "pending"))),
     n(q.select({ n: count() }).from(messages).where(eq(messages.read, false))),
@@ -34,6 +37,7 @@ export default async function AdminOverview() {
         <Link href="/admin/blog/new" className="btn-primary">+ New blog post</Link>
         <Link href="/admin/availability" className="btn-outline">Set availability</Link>
       </AdminHeader>
+      <SetupChecklist checks={checks} />
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <Stat label="Confirmed, next 7 days" value={upcoming} />
         <Stat label="Pending confirmation" value={pending} note="Free bookings awaiting you" />

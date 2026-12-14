@@ -13,6 +13,7 @@ import { slugify } from "@/lib/format";
 import { hhmmToMinutes } from "@/lib/slots";
 import { resolveTikTokUrl, tiktokId, tiktokTitle } from "@/lib/tiktok";
 import { fieldErrors, type FormState } from "./types";
+import starterData from "@/lib/starter-data.json";
 import { SESSION_TYPES } from "@/lib/constants";
 
 const objectId = z.string().refine(isId, "Invalid id");
@@ -343,4 +344,37 @@ export async function deleteMessage(id: string) {
   if (!objectId.safeParse(id).success) return;
   await db().delete(messages).where(eq(messages.id, id));
   revalidatePath("/admin/messages");
+}
+
+/* ---------------- Starter content ---------------- */
+
+/** Adds the starter services (example prices) and default hours. Existing services and saved hours are left alone. */
+export async function addStarterServices() {
+  await admin();
+  await db()
+    .insert(services)
+    .values(
+      starterData.services.map((s) => ({
+        name: s.name,
+        slug: s.slug,
+        kind: s.kind as "consultation" | "course",
+        academy: s.academy as (typeof ACADEMIES)[number],
+        summary: s.summary,
+        durationMin: s.durationMin,
+        priceGHS: s.priceGHS,
+        priceCAD: s.priceCAD,
+        schedule: "schedule" in s ? s.schedule : "",
+        seats: "seats" in s ? s.seats : 0,
+        formats: ("formats" in s ? s.formats : ["individual", "group"]) as (typeof SESSION_TYPES)[number][],
+        active: "active" in s ? s.active : true,
+        order: s.order,
+      })),
+    )
+    .onConflictDoNothing({ target: services.slug });
+  const { timezone, weekly, slotStepMin, bufferMin, minNoticeHours, maxDaysAhead } = starterData.settings;
+  await db().insert(settings).values({ key: "main", timezone, weekly, slotStepMin, bufferMin, minNoticeHours, maxDaysAhead }).onConflictDoNothing();
+  revalidatePath("/admin/services");
+  revalidatePath("/admin");
+  revalidatePath("/programs", "layout");
+  redirect("/admin/services?starter=1");
 }

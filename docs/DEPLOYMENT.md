@@ -36,7 +36,8 @@ Steps on Vercel:
 3. Add Neon and Blob (step 2), then every other variable from `.env.example` under *Settings → Environment Variables* (`DATABASE_URL` and `BLOB_READ_WRITE_TOKEN` are added for you). Set `NEXT_PUBLIC_SITE_URL` to `https://yourdomain.com` and `ADMIN_EMAIL` to Harriet's email address.
 4. Deploy, then *Settings → Domains* → add the domain and follow the DNS instructions.
 5. **Admin login:** with Google sign-in set up (below), Harriet signs in with Google using the `ADMIN_EMAIL` address and gets the dashboard straight away. Without Google sign-in, run `npm run create-admin` once (with `ADMIN_PASSWORD` set) from a computer, as in step 6.
-6. **Starter content:** on a computer with the project, run `vercel env pull .env.local` (copies the Vercel settings, including `DATABASE_URL`), then `npm run seed` (adds starter services with **example** prices, the usual 8–9 am Ghana-time availability, and three popular @stylenurse1 TikTok videos). Services, prices and hours can also be entered by hand in the dashboard instead.
+6. **Check the setup:** open `https://yourdomain.com/api/health`. It lists what's connected (yes/no only, never a key) and `"version"`, the commit the live site is running; if that isn't the latest commit on `main`, the domain is serving an old deployment. Signed in as admin, the dashboard overview shows the same checklist with how to fix each item.
+7. **Starter content:** in the dashboard, *Services & courses* → **Add starter services** (example prices — edit them). Or on a computer with the project, run `vercel env pull .env.local` (copies the Vercel settings, including `DATABASE_URL`), then `npm run seed` (adds starter services with **example** prices, the usual 8–9 am Ghana-time availability, and three popular @stylenurse1 TikTok videos). Services, prices and hours can also be entered by hand in the dashboard instead.
 
 ## Sign in with Google
 

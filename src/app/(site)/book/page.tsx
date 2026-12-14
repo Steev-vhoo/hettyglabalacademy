@@ -59,7 +59,10 @@ export default async function BookPage({ searchParams }: Props) {
       console.error("[book]", e);
       failed = true;
     }
-  } else failed = true;
+  } else {
+    console.error("[book] DATABASE_URL is not set — connect Neon to the Vercel project (Storage → Neon) and redeploy.");
+    failed = true;
+  }
 
   return (
     <>

@@ -2,6 +2,7 @@
 // PRICES ARE EXAMPLES — set the real ones in Admin › Services before launch.
 // Run `npm run db:migrate` first (Vercel does this on each deploy) so the tables exist.
 import pg from "pg";
+import starter_data from "../src/lib/starter-data.json" with { type: "json" };
 
 const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL;
 if (!DATABASE_URL) {
@@ -11,20 +12,7 @@ if (!DATABASE_URL) {
 const client = new pg.Client({ connectionString: DATABASE_URL });
 await client.connect();
 
-const starter = [
-  { name: "Free discovery call", slug: "discovery-call", kind: "consultation", academy: "general", summary: "15 minutes to find the right department and plan for you.", durationMin: 15, priceGHS: 0, priceCAD: 0, order: 0 },
-  // Nursing Education
-  { name: "NCLEX-RN tutoring", slug: "nclex-tutoring", kind: "consultation", academy: "nursing", summary: "NCLEX-RN preparation and nursing exam coaching.", durationMin: 60, priceGHS: 60000, priceCAD: 6000, order: 10 },
-  { name: "Nursing mentorship & IEN guidance", slug: "nursing-mentorship", kind: "consultation", academy: "nursing", summary: "Clinical knowledge, registration steps and guidance for internationally educated nurses.", durationMin: 45, priceGHS: 50000, priceCAD: 5000, order: 15 },
-  // English Language Academy
-  { name: "English for beginners lesson", slug: "english-lesson", kind: "consultation", academy: "english", summary: "Speaking, writing, reading and listening at your level.", durationMin: 60, priceGHS: 40000, priceCAD: 4000, order: 20 },
-  { name: "CELPIP coaching", slug: "celpip-coaching", kind: "consultation", academy: "celpip", summary: "CELPIP strategies and timed practice with feedback.", durationMin: 60, priceGHS: 50000, priceCAD: 5000, order: 25 },
-  // Global Mentorship & Career Development
-  { name: "International career mentorship", slug: "mentorship-session", kind: "consultation", academy: "mentorship", summary: "Pathway guidance, professional development and career readiness.", durationMin: 45, priceGHS: 50000, priceCAD: 5000, order: 30 },
-  { name: "Interview preparation", slug: "interview-prep", kind: "consultation", academy: "mentorship", summary: "Mock interview with feedback and a follow-up plan.", durationMin: 45, priceGHS: 50000, priceCAD: 5000, order: 35 },
-  // Example course (hidden until you set dates)
-  { name: "NCLEX-RN group course", slug: "nclex-group-course", kind: "course", academy: "nursing", summary: "Structured group course with weekly live classes.", durationMin: 60, priceGHS: 300000, priceCAD: 30000, schedule: "8 weeks · weekly live class, 8:00 am GMT", seats: 20, order: 50, active: false, formats: ["group"] },
-];
+const { services: starter, settings: defaults } = starter_data;
 
 let added = 0;
 for (const s of starter) {
@@ -40,9 +28,9 @@ for (const s of starter) {
 // 8:00–9:00 am Ghana time (GMT), Monday–Saturday = 12:00–1:00 am in Vancouver (1:00–2:00 am in summer)
 await client.query(
   `insert into settings (key, timezone, weekly, blocked_dates, slot_step_min, buffer_min, min_notice_hours, max_days_ahead)
-   values ('main', 'Africa/Accra', $1, '{}', 30, 15, 12, 45)
+   values ('main', $1, $2, '{}', $3, $4, $5, $6)
    on conflict (key) do nothing`,
-  [JSON.stringify([1, 2, 3, 4, 5, 6].map((day) => ({ day, start: 480, end: 540 })))],
+  [defaults.timezone, JSON.stringify(defaults.weekly), defaults.slotStepMin, defaults.bufferMin, defaults.minNoticeHours, defaults.maxDaysAhead],
 );
 
 // Popular TikTok videos from @stylenurse1 (share links are resolved to full video URLs).

@@ -7,6 +7,7 @@ import { Notice, StatusPill } from "@/components/ui";
 import { ACADEMY_LABEL } from "@/lib/constants";
 import { AdminHeader, Panel, td, th } from "../ui";
 import { ServiceForm, type ServiceInput } from "./ServiceForm";
+import { addStarterServices } from "@/actions/admin";
 
 export const metadata = { title: "Services & courses" };
 
@@ -27,7 +28,7 @@ const toInput = (s?: ServiceDoc): ServiceInput => ({
   active: s?.active ?? true,
 });
 
-export default async function ServicesPage({ searchParams }: { searchParams: Promise<{ edit?: string; saved?: string }> }) {
+export default async function ServicesPage({ searchParams }: { searchParams: Promise<{ edit?: string; saved?: string; starter?: string }> }) {
   const sp = await searchParams;
   const services = await db().select().from(servicesTable).orderBy(asc(servicesTable.order), asc(servicesTable.name));
   const editing = sp.edit === "new" ? undefined : services.find((s) => s.id === sp.edit);
@@ -39,6 +40,7 @@ export default async function ServicesPage({ searchParams }: { searchParams: Pro
         <Link href="/admin/services?edit=new" className="btn-primary">+ Add service</Link>
       </AdminHeader>
       {sp.saved && <div className="mb-4"><Notice tone="success">Saved.</Notice></div>}
+      {sp.starter && <div className="mb-4"><Notice tone="success">Starter services added. Their prices are examples — open each one and set your real prices.</Notice></div>}
       <div className="grid gap-6 2xl:grid-cols-[1fr_480px]">
         <Panel>
           <div className="overflow-x-auto">
@@ -55,7 +57,14 @@ export default async function ServicesPage({ searchParams }: { searchParams: Pro
                     <td className={td}><Link href={`/admin/services?edit=${s.id}`} className="font-semibold">Edit</Link></td>
                   </tr>
                 ))}
-                {services.length === 0 && <tr><td className={td} colSpan={6}>No services yet. Run <code>npm run seed</code> for starter services, or add one.</td></tr>}
+                {services.length === 0 && (
+                  <tr>
+                    <td className={td} colSpan={6}>
+                      <p className="mb-3">No services yet, so nothing can be booked. Add the starter set (a free discovery call, NCLEX, English, CELPIP and mentorship sessions, with <strong>example prices</strong> to edit), or add your own.</p>
+                      <form action={addStarterServices}><button type="submit" className="btn-primary">Add starter services</button></form>
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
