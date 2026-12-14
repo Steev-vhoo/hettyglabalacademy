@@ -24,7 +24,7 @@ const values = [
 export default function AboutPage() {
   return (
     <>
-      <PageHero crumb="About" title="Our story" intro="Every great journey begins with a purpose. Ours began with a desire to educate, empower and create opportunities that transcend borders." />
+      <PageHero title="Our story" intro="Every great journey begins with a purpose. Ours began with a desire to educate, empower and create opportunities that transcend borders." />
 
       {/* ── Story, part 1 ── */}
       <section className="py-20">

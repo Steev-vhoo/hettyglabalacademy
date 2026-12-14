@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Privacy Policy", alternates: { canon
 export default function PrivacyPage() {
   return (
     <>
-      <PageHero crumb="Privacy" title="Privacy policy" intro="Draft — to be reviewed before launch." />
+      <PageHero title="Privacy policy" intro="Draft — to be reviewed before launch." />
       <section className="py-14">
         <div className="container-x prose-hga max-w-3xl">
           <h2>What we collect</h2>

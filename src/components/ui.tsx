@@ -1,10 +1,9 @@
-import Link from "next/link";
 
 import Image from "next/image";
 import { Eyebrow } from "./brand";
 
 /** Inner-page header: a rounded burgundy panel with the crest as a watermark. */
-export function PageHero({ crumb, title, intro, children }: { crumb: string; title: string; intro?: string; children?: React.ReactNode }) {
+export function PageHero({ title, intro, children }: { title: string; intro?: string; children?: React.ReactNode }) {
   return (
     <section className="pt-6 pb-4">
       <div className="container-x">
@@ -12,9 +11,6 @@ export function PageHero({ crumb, title, intro, children }: { crumb: string; tit
           <span aria-hidden="true" className="absolute inset-0 opacity-[0.12] dots" />
           <Image src="/brand/crest-transparent.webp" alt="" width={420} height={306} aria-hidden="true" className="pointer-events-none absolute -right-16 -bottom-16 w-[340px] opacity-[0.12] sm:w-[420px]" />
           <div className="relative flex max-w-3xl animate-rise flex-col gap-5">
-            <nav aria-label="Breadcrumb" className="self-start rounded-full bg-white/10 px-4 py-1.5 text-sm text-white/85">
-              <Link href="/" className="text-white/85 no-underline hover:text-white">Home</Link> <span aria-hidden="true" className="text-gold">/</span> {crumb}
-            </nav>
             <h1 className="text-4xl leading-[1.08] text-white sm:text-5xl lg:text-[60px]">{title}</h1>
             <span aria-hidden="true" className="h-0.5 w-24 bg-gold" />
             {intro && <p className="max-w-2xl text-lg text-white/85">{intro}</p>}

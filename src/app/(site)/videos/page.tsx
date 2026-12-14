@@ -23,7 +23,7 @@ export default async function VideosPage() {
           itemListElement: videos.map((v, i) => ({ "@type": "ListItem", position: i + 1, url: v.url, name: v.title || `Video ${i + 1}` })),
         }}
       />
-      <PageHero crumb="Videos" title="Popular on TikTok" intro={`Short, practical videos from @${site.social.tiktokHandle} — nursing tips, exam advice and life abroad.`}>
+      <PageHero title="Popular on TikTok" intro={`Short, practical videos from @${site.social.tiktokHandle} — nursing tips, exam advice and life abroad.`}>
         <a href={tiktokProfileUrl} className="btn-primary mt-2" target="_blank" rel="noopener noreferrer">Follow @{site.social.tiktokHandle}</a>
       </PageHero>
       <section className="py-16">

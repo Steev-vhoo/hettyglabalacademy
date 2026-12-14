@@ -54,9 +54,6 @@ export default async function ProgramPage({ params }: Props) {
       <section className="bg-ivory py-16 sm:py-20">
         <div className="container-x grid items-center gap-10 lg:grid-cols-[1.4fr_1fr]">
           <div className="flex animate-rise flex-col gap-5">
-            <nav aria-label="Breadcrumb" className="text-sm text-muted">
-              <Link href="/" className="text-muted no-underline">Home</Link> / <Link href="/programs" className="text-muted no-underline">Programs</Link> / {p.label}
-            </nav>
             <span className="eyebrow"><Icon className="size-5" />{p.label}</span>
             <h1 className="text-4xl leading-[1.08] sm:text-[56px]">{p.name}</h1>
             <p className="max-w-2xl text-lg text-muted">{p.intro}</p>

@@ -63,7 +63,7 @@ export default async function BookPage({ searchParams }: Props) {
 
   return (
     <>
-      <PageHero crumb="Book a session" title="Book a session" intro="Choose a service and a time that suits you. Everything runs online." />
+      <PageHero title="Book a session" intro="Choose a service and a time that suits you. Everything runs online." />
       <section className="py-14">
         <div className="container-x grid gap-12 lg:grid-cols-[1fr_340px]">
           <div>

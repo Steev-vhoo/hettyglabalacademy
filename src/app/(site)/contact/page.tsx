@@ -15,7 +15,7 @@ export default function ContactPage() {
   return (
     <>
       <JsonLd data={{ "@context": "https://schema.org", "@type": "FAQPage", mainEntity: generalFaqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) }} />
-      <PageHero crumb="Contact" title="Get in touch" intro="Questions about a program or booking? WhatsApp is the fastest way to reach us." />
+      <PageHero title="Get in touch" intro="Questions about a program or booking? WhatsApp is the fastest way to reach us." />
 
       <section className="py-16">
         <div className="container-x grid gap-10 lg:grid-cols-[360px_1fr]">
