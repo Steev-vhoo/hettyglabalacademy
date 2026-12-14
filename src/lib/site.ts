@@ -12,18 +12,28 @@ export const site = {
   vision:
     "To become a globally recognized educational and mentorship institution, bridging knowledge, opportunity and professional development across borders.",
   url: (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, ""),
-  email: process.env.NEXT_PUBLIC_CONTACT_EMAIL || "registerednursehetty.ca@gmail.com",
+  email: process.env.NEXT_PUBLIC_CONTACT_EMAIL || "info@hettyglobalacademy.com",
   // Harriet's WhatsApp: +1 (778) 682-6414. NEXT_PUBLIC_WHATSAPP_NUMBER overrides it.
   whatsapp: (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "17786826414").replace(/\D/g, ""),
   founder: { name: "Harriet K", title: "Registered Nurse · Founder & CEO" },
   social: {
     tiktokHandle: process.env.NEXT_PUBLIC_TIKTOK_HANDLE || "stylenurse1",
-    instagram: process.env.NEXT_PUBLIC_INSTAGRAM_URL || "",
+    // Academy (business) account, and Harriet's own account.
+    instagram: process.env.NEXT_PUBLIC_INSTAGRAM_URL || "https://www.instagram.com/hettyglobalacademy/",
+    instagramPersonal: process.env.NEXT_PUBLIC_INSTAGRAM_PERSONAL_URL || "https://www.instagram.com/rn_hetty/",
     facebook: process.env.NEXT_PUBLIC_FACEBOOK_URL || "",
   },
 };
 
 export const tiktokProfileUrl = `https://www.tiktok.com/@${site.social.tiktokHandle}`;
+
+/** "Follow us" links, in display order; accounts without a URL are left out. */
+export const socialLinks = [
+  { href: tiktokProfileUrl, label: "TikTok" },
+  { href: site.social.instagram, label: "Instagram" },
+  { href: site.social.instagramPersonal, label: "Harriet's Instagram" },
+  { href: site.social.facebook, label: "Facebook" },
+].filter((s) => s.href);
 
 export function whatsappLink(text = "Hello Hetty Global Academy, I'd like to ask about your programs.") {
   if (!site.whatsapp) return "/contact";

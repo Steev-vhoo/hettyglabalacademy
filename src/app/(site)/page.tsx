@@ -42,7 +42,7 @@ export default async function Home() {
           logo: `${site.url}/icon.png`,
           slogan: site.tagline,
           description: site.description,
-          founder: { "@type": "Person", name: site.founder.name, jobTitle: "Registered Nurse" },
+          founder: { "@type": "Person", name: site.founder.name, jobTitle: "Registered Nurse", sameAs: [site.social.instagramPersonal].filter(Boolean) },
           email: site.email,
           sameAs: [tiktokProfileUrl, site.social.instagram, site.social.facebook].filter(Boolean),
         }}

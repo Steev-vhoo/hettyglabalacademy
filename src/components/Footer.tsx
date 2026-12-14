@@ -1,15 +1,11 @@
 import Image from "next/image";
 import Link from "next/link";
-import { nav, site, tiktokProfileUrl, whatsappLink } from "@/lib/site";
+import { nav, site, socialLinks, whatsappLink } from "@/lib/site";
 import { programs } from "@/lib/programs";
 import { NewsletterForm } from "./forms/NewsletterForm";
 
 export function Footer() {
-  const socials = [
-    { href: tiktokProfileUrl, label: "TikTok" },
-    site.social.instagram && { href: site.social.instagram, label: "Instagram" },
-    site.social.facebook && { href: site.social.facebook, label: "Facebook" },
-  ].filter(Boolean) as { href: string; label: string }[];
+  const socials = socialLinks;
   const link = "text-[#ede6da]/85 no-underline hover:text-gold";
 
   return (

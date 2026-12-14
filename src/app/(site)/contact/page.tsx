@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { generalFaqs } from "@/lib/content";
-import { site, tiktokProfileUrl, whatsappLink } from "@/lib/site";
+import { site, socialLinks, whatsappLink } from "@/lib/site";
 import { JsonLd, PageHero, SectionHeading } from "@/components/ui";
 import { Chat } from "@/components/icons";
 import { ContactForm } from "@/components/forms/ContactForm";
@@ -29,9 +29,7 @@ export default function ContactPage() {
             <div className="card">
               <h2 className="mb-2 font-sans text-sm font-semibold text-charcoal">Follow us</h2>
               <div className="flex flex-wrap gap-2">
-                <a className="btn-outline btn-sm border-line" href={tiktokProfileUrl} target="_blank" rel="noopener noreferrer">TikTok</a>
-                {site.social.instagram && <a className="btn-outline btn-sm border-line" href={site.social.instagram} target="_blank" rel="noopener noreferrer">Instagram</a>}
-                {site.social.facebook && <a className="btn-outline btn-sm border-line" href={site.social.facebook} target="_blank" rel="noopener noreferrer">Facebook</a>}
+                {socialLinks.map((s) => <a key={s.label} className="btn-outline btn-sm border-line" href={s.href} target="_blank" rel="noopener noreferrer">{s.label}</a>)}
               </div>
             </div>
           </div>
