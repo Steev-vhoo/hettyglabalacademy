@@ -14,6 +14,8 @@ test("only the exact designated password opens the dashboard, and only if it is 
   assert.equal(adminPasswordMatches("a-long-designated-pass", env), true);
   assert.equal(adminPasswordMatches("a-long-designated-pas", env), false);
   assert.equal(adminPasswordMatches("", env), false);
+  // A stray space or line break pasted into Vercel, or typed, doesn't matter.
+  assert.equal(adminPasswordMatches(" a-long-designated-pass ", { ADMIN_PASSWORD: "a-long-designated-pass\n" }), true);
   assert.equal(adminPasswordState({ ADMIN_PASSWORD: "short" }), "short");
   assert.equal(adminPasswordMatches("short", { ADMIN_PASSWORD: "short" }), false);
   assert.equal(adminPasswordState({}), "missing");

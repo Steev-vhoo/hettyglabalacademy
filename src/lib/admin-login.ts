@@ -16,8 +16,11 @@ export const isAdminLoginEmail = (email: string, env: Env = process.env) => {
 };
 
 /** "ok", "missing" (not set) or "short" (set, but too short to be accepted). */
+// Spaces or a line break at either end (easy to paste into Vercel by accident) are ignored, here and in what's typed.
+const designated = (env: Env) => (env.ADMIN_PASSWORD ?? "").trim();
+
 export const adminPasswordState = (env: Env = process.env) => {
-  const pw = env.ADMIN_PASSWORD ?? "";
+  const pw = designated(env);
   return pw === "" ? "missing" : pw.length < ADMIN_PASSWORD_MIN ? "short" : "ok";
 };
 
@@ -25,5 +28,5 @@ export const adminPasswordState = (env: Env = process.env) => {
 export function adminPasswordMatches(password: string, env: Env = process.env) {
   if (adminPasswordState(env) !== "ok") return false;
   const digest = (s: string) => createHash("sha256").update(s, "utf8").digest();
-  return timingSafeEqual(digest(password), digest(env.ADMIN_PASSWORD!));
+  return timingSafeEqual(digest(password.trim()), digest(designated(env)));
 }

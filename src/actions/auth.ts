@@ -76,8 +76,15 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
 
   // The admin: ADMIN_EMAIL + the designated ADMIN_PASSWORD from Vercel. Only that password opens it.
   if (isAdminLoginEmail(email) && adminPasswordState() !== "missing") {
-    if (adminPasswordState() === "short") console.error("[login] ADMIN_PASSWORD in Vercel is shorter than 12 characters, so admin sign-in is refused.");
-    if (!adminPasswordMatches(password)) return wrong;
+    if (!adminPasswordMatches(password)) {
+      // The page only says "incorrect"; the reason goes to the server log (Vercel → Logs).
+      console.warn(
+        adminPasswordState() === "short"
+          ? "[login] Admin sign-in refused: ADMIN_PASSWORD is shorter than 12 characters. Set a longer one in Vercel and redeploy."
+          : "[login] Admin sign-in refused: the password typed doesn't match ADMIN_PASSWORD.",
+      );
+      return wrong;
+    }
     const name = process.env.ADMIN_NAME?.trim() || "Harriet K";
     const [admin] = await db()
       .insert(users)
@@ -90,6 +97,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
     redirect(safeNext(form.get("next")) || "/admin");
   }
 
+  if (isAdminLoginEmail(email)) console.warn("[login] Admin sign-in refused: ADMIN_PASSWORD isn't set in this deployment (Vercel → Environment Variables, Production, then Redeploy).");
   const [user] = await db().select().from(users).where(eq(users.email, email)).limit(1);
   // Compare against a dummy hash when the user doesn't exist, so timing doesn't reveal which emails are registered.
   const ok = await bcrypt.compare(password, user?.passwordHash ?? "$2b$12$Zz8204AtOzoCRpxxgBKmfu5CSDLcKSBkqrwtPmOKem6t4iitDo3lW");
