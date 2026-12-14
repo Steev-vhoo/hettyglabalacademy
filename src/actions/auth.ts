@@ -3,8 +3,9 @@
 import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { db } from "@/lib/db";
-import { User, type UserDoc } from "@/lib/models";
+import { eq } from "drizzle-orm";
+import { db, isDuplicateKey, isId } from "@/lib/db";
+import { users } from "@/lib/models";
 import { endSession, getSession, startSession } from "@/lib/auth";
 import { signEmailToken } from "@/lib/session";
 import { safeNext } from "@/lib/safe-next";
@@ -13,8 +14,8 @@ import { sendMail } from "@/lib/mail";
 import { site } from "@/lib/site";
 import { fieldErrors, type FormState } from "./types";
 
-async function sendVerificationEmail(user: { _id: unknown; name: string; email: string }, welcome: boolean) {
-  const link = `${site.url}/api/verify-email?token=${encodeURIComponent(await signEmailToken(String(user._id), user.email))}`;
+async function sendVerificationEmail(user: { id: string; name: string; email: string }, welcome: boolean) {
+  const link = `${site.url}/api/verify-email?token=${encodeURIComponent(await signEmailToken(user.id, user.email))}`;
   await sendMail(user.email, welcome ? `Welcome to ${site.name}` : `Confirm your email — ${site.name}`, [
     `Hello ${user.name},`,
     welcome
@@ -43,13 +44,19 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   if (!parsed.success) return { error: "Please check the highlighted fields.", fields: fieldErrors(parsed.error.issues) };
   const { password, consent: _consent, ...data } = parsed.data;
 
-  await db();
-  if (await User.exists({ email: data.email })) {
-    return { error: "An account with this email already exists.", fields: { email: "Already registered — sign in instead" } };
+  const exists = { error: "An account with this email already exists.", fields: { email: "Already registered — sign in instead" } };
+  let user;
+  try {
+    [user] = await db()
+      .insert(users)
+      .values({ ...data, passwordHash: await bcrypt.hash(password, 12), role: "student", emailVerified: false })
+      .returning();
+  } catch (e) {
+    if (isDuplicateKey(e)) return exists;
+    throw e;
   }
-  const user = await User.create({ ...data, passwordHash: await bcrypt.hash(password, 12), role: "student", emailVerified: false });
   // Guest bookings made earlier with this email are linked only once the email is confirmed (see /api/verify-email).
-  await startSession({ sub: String(user._id), role: "student", name: user.name, email: user.email });
+  await startSession({ sub: user.id, role: "student", name: user.name, email: user.email });
   await sendVerificationEmail(user, true);
   redirect(safeNext(form.get("next")) || "/account?welcome=1");
 }
@@ -62,13 +69,12 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   // Also limit per account, so guessing one password from many addresses is slowed down too.
   if (await rateLimited("login-account", 20, 15 * 60_000, email)) return { error: "Too many sign-in attempts. Please wait 15 minutes." };
 
-  await db();
-  const user = await User.findOne({ email }).select("+passwordHash").lean<UserDoc>();
+  const [user] = await db().select().from(users).where(eq(users.email, email)).limit(1);
   // Compare against a dummy hash when the user doesn't exist, so timing doesn't reveal which emails are registered.
   const ok = await bcrypt.compare(password, user?.passwordHash ?? "$2b$12$Zz8204AtOzoCRpxxgBKmfu5CSDLcKSBkqrwtPmOKem6t4iitDo3lW");
   if (!user || !ok) return { error: "Email or password is incorrect." };
 
-  await startSession({ sub: String(user._id), role: user.role === "admin" ? "admin" : "student", name: user.name, email: user.email });
+  await startSession({ sub: user.id, role: user.role === "admin" ? "admin" : "student", name: user.name, email: user.email });
   redirect(safeNext(form.get("next")) || (user.role === "admin" ? "/admin" : "/account"));
 }
 
@@ -81,8 +87,7 @@ export async function resendVerification(_: FormState): Promise<FormState> {
   const session = await getSession();
   if (!session) redirect("/login?next=/account");
   if (await rateLimited("verify-email", 3, 60 * 60_000, session.sub)) return { error: "We've sent a few already. Please check your inbox and spam folder." };
-  await db();
-  const user = await User.findById(session.sub).lean<UserDoc>();
+  const [user] = isId(session.sub) ? await db().select().from(users).where(eq(users.id, session.sub)).limit(1) : [];
   if (!user) redirect("/login?next=/account");
   if (user.emailVerified) return { ok: true, message: "Your email is already confirmed." };
   await sendVerificationEmail(user, false);

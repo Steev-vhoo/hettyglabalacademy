@@ -8,15 +8,17 @@ export async function getSession() {
   return verifySession(store.get(SESSION_COOKIE)?.value);
 }
 
+export const sessionCookieOptions = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax" as const,
+  path: "/",
+  maxAge: SESSION_MAX_AGE,
+});
+
 export async function startSession(s: Session) {
   const store = await cookies();
-  store.set(SESSION_COOKIE, await signSession(s), {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_MAX_AGE,
-  });
+  store.set(SESSION_COOKIE, await signSession(s), sessionCookieOptions());
 }
 
 export async function endSession() {

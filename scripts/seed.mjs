@@ -1,15 +1,15 @@
 // Adds starter services and default availability. Safe to run more than once (existing items are left alone).
 // PRICES ARE EXAMPLES — set the real ones in Admin › Services before launch.
-import mongoose from "mongoose";
+// Run `npm run db:migrate` first (Vercel does this on each deploy) so the tables exist.
+import pg from "pg";
 
-if (!process.env.MONGODB_URI) {
-  console.error("Set MONGODB_URI in .env.local first.");
+const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+if (!DATABASE_URL) {
+  console.error("Set DATABASE_URL in .env.local first (`vercel env pull .env.local` copies it from Vercel).");
   process.exit(1);
 }
-await mongoose.connect(process.env.MONGODB_URI);
-const services = mongoose.connection.collection("services");
-const settings = mongoose.connection.collection("settings");
-const now = new Date();
+const client = new pg.Client({ connectionString: DATABASE_URL });
+await client.connect();
 
 const starter = [
   { name: "Free discovery call", slug: "discovery-call", kind: "consultation", academy: "general", summary: "15 minutes to find the right department and plan for you.", durationMin: 15, priceGHS: 0, priceCAD: 0, order: 0 },
@@ -28,37 +28,26 @@ const starter = [
 
 let added = 0;
 for (const s of starter) {
-  const r = await services.updateOne(
-    { slug: s.slug },
-    { $setOnInsert: { active: true, schedule: "", seats: 0, formats: ["individual", "group"], ...s, createdAt: now, updatedAt: now } },
-    { upsert: true },
+  const r = await client.query(
+    `insert into services (name, slug, kind, academy, summary, duration_min, price_ghs, price_cad, schedule, seats, formats, active, sort_order)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+     on conflict (slug) do nothing`,
+    [s.name, s.slug, s.kind, s.academy, s.summary, s.durationMin, s.priceGHS, s.priceCAD, s.schedule ?? "", s.seats ?? 0, s.formats ?? ["individual", "group"], s.active ?? true, s.order],
   );
-  added += r.upsertedCount;
+  added += r.rowCount;
 }
-await services.createIndex({ slug: 1 }, { unique: true });
 
-await settings.updateOne(
-  { key: "main" },
-  {
-    $setOnInsert: {
-      key: "main",
-      // 8:00–9:00 am Ghana time (GMT), Monday–Saturday = 12:00–1:00 am in Vancouver (1:00–2:00 am in summer)
-      timezone: "Africa/Accra",
-      weekly: [1, 2, 3, 4, 5, 6].map((day) => ({ day, start: 480, end: 540 })),
-      blockedDates: [],
-      slotStepMin: 30,
-      bufferMin: 15,
-      minNoticeHours: 12,
-      maxDaysAhead: 45,
-    },
-  },
-  { upsert: true },
+// 8:00–9:00 am Ghana time (GMT), Monday–Saturday = 12:00–1:00 am in Vancouver (1:00–2:00 am in summer)
+await client.query(
+  `insert into settings (key, timezone, weekly, blocked_dates, slot_step_min, buffer_min, min_notice_hours, max_days_ahead)
+   values ('main', 'Africa/Accra', $1, '{}', 30, 15, 12, 45)
+   on conflict (key) do nothing`,
+  [JSON.stringify([1, 2, 3, 4, 5, 6].map((day) => ({ day, start: 480, end: 540 })))],
 );
 
 // Popular TikTok videos from @stylenurse1 (share links are resolved to full video URLs).
 const starterVideos = ["https://vt.tiktok.com/ZSs2ASuhm/", "https://vt.tiktok.com/ZSs2SoUsE/", "https://vt.tiktok.com/ZSs2SouUg/"];
-const videos = mongoose.connection.collection("videos");
-let order = (await videos.countDocuments()) + 1;
+let order = Number((await client.query("select count(*) from videos")).rows[0].count) + 1;
 for (const share of starterVideos) {
   let url = share;
   try {
@@ -81,19 +70,12 @@ for (const share of starterVideos) {
     const o = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`);
     if (o.ok) title = ((await o.json()).title ?? "").slice(0, 200);
   } catch {}
-  const r = await videos.updateOne(
-    { videoId: id },
-    { $setOnInsert: { url: url.split("?")[0], videoId: id, title, coverImage: "", featured: true, order: order++, createdAt: now, updatedAt: now } },
-    { upsert: true },
+  const r = await client.query(
+    `insert into videos (url, video_id, title, featured, sort_order) values ($1, $2, $3, true, $4) on conflict (video_id) do nothing`,
+    [url.split("?")[0], id, title, order++],
   );
-  if (r.upsertedCount) console.log(`Added TikTok video ${id}`);
+  if (r.rowCount) console.log(`Added TikTok video ${id}`);
 }
 
-// Indexes the app relies on (Mongoose also builds these on first use).
-const bookings = mongoose.connection.collection("bookings");
-await bookings.createIndex({ slotKey: 1 }, { unique: true, partialFilterExpression: { slotKey: { $type: "string" } } });
-await mongoose.connection.collection("posts").createIndex({ slug: 1 }, { unique: true });
-await mongoose.connection.collection("videos").createIndex({ videoId: 1 }, { unique: true });
-
 console.log(`Seed complete: ${added} new service(s). Review prices in Admin › Services — the seeded prices are only examples.`);
-await mongoose.disconnect();
+await client.end();

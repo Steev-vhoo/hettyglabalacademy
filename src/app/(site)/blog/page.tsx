@@ -64,7 +64,7 @@ export default async function BlogPage({ searchParams }: Props) {
           )}
 
           {rest.length > 0 ? (
-            <div className="grid gap-x-6 gap-y-12 md:grid-cols-2 lg:grid-cols-3">{rest.map((p) => p && <PostCard key={String(p._id)} post={p} />)}</div>
+            <div className="grid gap-x-6 gap-y-12 md:grid-cols-2 lg:grid-cols-3">{rest.map((p) => p && <PostCard key={p.id} post={p} />)}</div>
           ) : (
             !featured && <p className="text-center text-muted">{q || category ? "No articles match — try another search." : "The first articles are coming soon."}</p>
           )}

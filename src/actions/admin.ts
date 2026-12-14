@@ -4,22 +4,23 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
-import { db, isDuplicateKey } from "@/lib/db";
-import { ACADEMIES, Booking, BOOKING_STATUSES, Message, POST_CATEGORIES, Post, Resource, RESOURCE_CATEGORIES, Service, Settings, Video } from "@/lib/models";
-import { notifyBooking, overlappingBookings } from "@/lib/booking";
+import { and, asc, desc, eq, max, ne } from "drizzle-orm";
+import { db, isDuplicateKey, isId } from "@/lib/db";
+import { ACADEMIES, BOOKING_STATUSES, bookings, messages, POST_CATEGORIES, posts, RESOURCE_CATEGORIES, resources, services, settings, videos } from "@/lib/models";
+import { notifyBooking, overlapsAnotherBooking, withBookingLock } from "@/lib/booking";
+import { deleteUploaded } from "@/lib/blob";
 import { slugify } from "@/lib/format";
 import { hhmmToMinutes } from "@/lib/slots";
 import { resolveTikTokUrl, tiktokId, tiktokTitle } from "@/lib/tiktok";
 import { fieldErrors, type FormState } from "./types";
 import { SESSION_TYPES } from "@/lib/constants";
 
-const objectId = z.string().regex(/^[a-f0-9]{24}$/);
+const objectId = z.string().refine(isId, "Invalid id");
 const optionalUrl = z.union([z.literal(""), z.string().trim().url().startsWith("https://", "Use an https:// link")]);
 const toMinor = (v: string) => (v.trim() === "" ? null : Math.round(Number(v) * 100));
 
 async function admin() {
   await requireAdmin();
-  await db();
 }
 
 /* ---------------- Bookings ---------------- */
@@ -37,32 +38,34 @@ export async function updateBooking(_: FormState, form: FormData): Promise<FormS
   const parsed = bookingUpdate.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: "Please check the fields.", fields: fieldErrors(parsed.error.issues) };
   const d = parsed.data;
-  const b = await Booking.findById(d.id);
-  if (!b) return { error: "Booking not found." };
-  const before = b.status;
-  b.status = d.status;
-  b.meetingLink = d.meetingLink || undefined;
-  b.adminNotes = d.adminNotes;
   const slotTaken = { error: "That time is now held by another booking. Cancel or move the other booking first." };
-  if (d.status === "cancelled") {
-    b.slotKey = undefined;
-    if (before !== "cancelled") b.cancelledBy = "admin";
-  } else {
-    b.cancelledBy = undefined;
-    if (b.startsAt && !b.slotKey) {
-      // Re-opening a booking whose slot was released: the time must still be free (not just the exact start).
-      if ((await overlappingBookings(b)).length > 0) return slotTaken;
-      b.slotKey = b.startsAt.toISOString();
+  const result = await withBookingLock(async (tx) => {
+    const [b] = await tx.select().from(bookings).where(eq(bookings.id, d.id)).limit(1);
+    if (!b) return { error: "Booking not found." } as const;
+    const changes: Partial<typeof bookings.$inferInsert> = { status: d.status, meetingLink: d.meetingLink || null, adminNotes: d.adminNotes };
+    if (d.status === "cancelled") {
+      changes.slotKey = null;
+      if (b.status !== "cancelled") changes.cancelledBy = "admin";
+    } else {
+      changes.cancelledBy = null;
+      if (b.startsAt && b.endsAt && !b.slotKey) {
+        // Re-opening a booking whose slot was released: the time must still be free (not just the exact start).
+        if (await overlapsAnotherBooking(tx, { id: b.id, startsAt: b.startsAt, endsAt: b.endsAt })) return slotTaken;
+        changes.slotKey = b.startsAt.toISOString();
+      }
     }
-  }
-  try {
-    await b.save();
-  } catch (e) {
-    if (isDuplicateKey(e)) return slotTaken;
-    throw e;
-  }
+    try {
+      const [updated] = await tx.update(bookings).set(changes).where(eq(bookings.id, b.id)).returning();
+      return { before: b.status, updated };
+    } catch (e) {
+      if (isDuplicateKey(e)) return slotTaken;
+      throw e;
+    }
+  });
+  if ("error" in result) return { error: result.error };
+  const { before, updated } = result;
   if (d.notify && before !== d.status && (d.status === "confirmed" || d.status === "cancelled")) {
-    await notifyBooking(b.toObject(), d.status);
+    await notifyBooking(updated, d.status);
   }
   revalidatePath("/admin/bookings");
   return { ok: true, message: "Booking updated." };
@@ -92,22 +95,22 @@ export async function saveAvailability(_: FormState, form: FormData): Promise<Fo
     return { error: "Unknown timezone." };
   }
   const blockedDates = String(form.get("blockedDates") ?? "").split(/[\s,]+/).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
-  const num = (k: string, min: number, max: number, def: number) => Math.min(max, Math.max(min, Number(form.get(k)) || def));
-  await Settings.updateOne(
-    { key: "main" },
-    {
-      $set: {
-        timezone,
-        weekly,
-        blockedDates,
-        slotStepMin: num("slotStepMin", 5, 240, 30),
-        bufferMin: num("bufferMin", 0, 240, 15),
-        minNoticeHours: num("minNoticeHours", 0, 336, 12),
-        maxDaysAhead: num("maxDaysAhead", 1, 365, 45),
-      },
-    },
-    { upsert: true },
-  );
+  // An empty field means the default; 0 is a real value (e.g. no buffer between sessions).
+  const num = (k: string, lo: number, hi: number, def: number) => {
+    const raw = String(form.get(k) ?? "").trim();
+    const n = raw === "" ? NaN : Number(raw);
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : def;
+  };
+  const values = {
+    timezone,
+    weekly,
+    blockedDates,
+    slotStepMin: num("slotStepMin", 5, 240, 30),
+    bufferMin: num("bufferMin", 0, 240, 15),
+    minNoticeHours: num("minNoticeHours", 0, 336, 12),
+    maxDaysAhead: num("maxDaysAhead", 1, 365, 45),
+  };
+  await db().insert(settings).values({ key: "main", ...values }).onConflictDoUpdate({ target: settings.key, set: values });
   revalidatePath("/admin/availability");
   return { ok: true, message: "Availability saved. New times show on the booking page immediately." };
 }
@@ -144,18 +147,19 @@ export async function saveService(_: FormState, form: FormData): Promise<FormSta
     durationMin: d.durationMin,
     priceGHS: toMinor(d.priceGHS),
     priceCAD: toMinor(d.priceCAD),
-    startDate: d.startDate ? new Date(d.startDate) : undefined,
+    startDate: d.startDate ? new Date(d.startDate) : null,
     schedule: d.schedule,
     seats: d.seats,
     formats: d.formats,
     order: d.order,
     active: d.active === "on",
   };
-  if (d.id) await Service.updateOne({ _id: d.id }, { $set: data });
+  if (d.id) await db().update(services).set(data).where(eq(services.id, d.id));
   else {
-    let slug = slugify(d.name);
-    if (await Service.exists({ slug })) slug = `${slug}-${Date.now().toString(36)}`;
-    await Service.create({ ...data, slug });
+    let slug = slugify(d.name) || "service";
+    const [taken] = await db().select({ id: services.id }).from(services).where(eq(services.slug, slug)).limit(1);
+    if (taken) slug = `${slug}-${Date.now().toString(36)}`;
+    await db().insert(services).values({ ...data, slug });
   }
   revalidatePath("/admin/services");
   revalidatePath("/programs", "layout");
@@ -189,7 +193,12 @@ export async function savePost(_: FormState, form: FormData): Promise<FormState>
   const d = parsed.data;
   const slug = slugify(d.slug || d.title);
   if (!slug) return { error: "Add a title.", fields: { title: "Add a title" } };
-  if (await Post.exists({ slug, _id: { $ne: d.id || undefined } })) return { error: "Another post uses this URL.", fields: { slug: "Choose a different URL slug" } };
+  const [clash] = await db()
+    .select({ id: posts.id })
+    .from(posts)
+    .where(and(eq(posts.slug, slug), d.id ? ne(posts.id, d.id) : undefined))
+    .limit(1);
+  if (clash) return { error: "Another post uses this URL.", fields: { slug: "Choose a different URL slug" } };
 
   const data = {
     title: d.title,
@@ -202,25 +211,28 @@ export async function savePost(_: FormState, form: FormData): Promise<FormState>
     tags: d.tags.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 10),
     status: d.status,
     featured: d.featured === "on",
-    publishedAt: d.status === "published" ? (d.publishedAt ? new Date(d.publishedAt) : new Date()) : d.publishedAt ? new Date(d.publishedAt) : undefined,
+    publishedAt: d.status === "published" ? (d.publishedAt ? new Date(d.publishedAt) : new Date()) : d.publishedAt ? new Date(d.publishedAt) : null,
     metaTitle: d.metaTitle,
     metaDescription: d.metaDescription,
     author: d.author || "Harriet K, RN",
   };
-  if (data.featured) await Post.updateMany({ featured: true }, { $set: { featured: false } });
-  const post = d.id ? await Post.findByIdAndUpdate(d.id, { $set: data }, { new: true }) : await Post.create(data);
+  if (data.featured) await db().update(posts).set({ featured: false }).where(eq(posts.featured, true));
+  const [post] = d.id
+    ? await db().update(posts).set(data).where(eq(posts.id, d.id)).returning({ id: posts.id })
+    : await db().insert(posts).values(data).returning({ id: posts.id });
   revalidatePath("/blog");
   revalidatePath(`/blog/${slug}`);
   revalidatePath("/");
   revalidatePath("/sitemap.xml");
-  if (!d.id) redirect(`/admin/blog/${post!._id}?saved=1`);
+  if (!d.id) redirect(`/admin/blog/${post.id}?saved=1`);
   return { ok: true, message: d.status === "published" ? "Saved and published." : "Draft saved." };
 }
 
 export async function deletePost(id: string) {
   await admin();
   if (!objectId.safeParse(id).success) return;
-  const p = await Post.findByIdAndDelete(id);
+  const [p] = await db().delete(posts).where(eq(posts.id, id)).returning({ slug: posts.slug, coverImage: posts.coverImage });
+  await deleteUploaded(p?.coverImage);
   revalidatePath("/blog");
   if (p) revalidatePath(`/blog/${p.slug}`);
   redirect("/admin/blog?deleted=1");
@@ -234,12 +246,18 @@ export async function addVideo(_: FormState, form: FormData): Promise<FormState>
   const url = await resolveTikTokUrl(pasted);
   const id = url ? tiktokId(url) : null;
   if (!url || !id) return { error: "That doesn't look like a TikTok video link. In TikTok open the video › Share › Copy link, then paste it here (short vt.tiktok.com links work too)." };
-  if (await Video.exists({ videoId: id })) return { error: "That video is already on the site." };
+  const [dupe] = await db().select({ id: videos.id }).from(videos).where(eq(videos.videoId, id)).limit(1);
+  if (dupe) return { error: "That video is already on the site." };
   const title = String(form.get("title") ?? "").trim().slice(0, 200) || (await tiktokTitle(url));
   const coverImage = String(form.get("coverImage") ?? "").trim();
   if (coverImage && !/^https:\/\//.test(coverImage)) return { error: "Cover image must be an https:// link." };
-  const last = await Video.findOne().sort({ order: -1 }).lean();
-  await Video.create({ url, videoId: id, title, coverImage, featured: form.get("featured") === "on", order: (last?.order ?? 0) + 1 });
+  const [{ last }] = await db().select({ last: max(videos.order) }).from(videos);
+  try {
+    await db().insert(videos).values({ url, videoId: id, title, coverImage, featured: form.get("featured") === "on", order: (last ?? 0) + 1 });
+  } catch (e) {
+    if (isDuplicateKey(e)) return { error: "That video is already on the site." };
+    throw e;
+  }
   revalidatePath("/videos");
   revalidatePath("/");
   return { ok: true, message: "Video added." };
@@ -249,18 +267,20 @@ export async function updateVideo(id: string, patch: { featured?: boolean; move?
   await admin();
   if (!objectId.safeParse(id).success) return;
   if (patch.move) {
-    const all = await Video.find().sort({ order: 1, createdAt: -1 });
-    const i = all.findIndex((v) => String(v._id) === id);
+    const all = await db().select({ id: videos.id }).from(videos).orderBy(asc(videos.order), desc(videos.createdAt));
+    const i = all.findIndex((v) => v.id === id);
     const j = patch.move === "up" ? i - 1 : i + 1;
     if (i >= 0 && j >= 0 && j < all.length) {
       [all[i], all[j]] = [all[j], all[i]];
-      await Promise.all(all.map((v, k) => Video.updateOne({ _id: v._id }, { $set: { order: k } })));
+      await db().transaction(async (tx) => {
+        for (const [k, v] of all.entries()) await tx.update(videos).set({ order: k }).where(eq(videos.id, v.id));
+      });
     }
   } else {
-    const set: Record<string, unknown> = {};
+    const set: Partial<typeof videos.$inferInsert> = {};
     if (patch.featured !== undefined) set.featured = patch.featured;
     if (patch.title !== undefined) set.title = patch.title.slice(0, 200);
-    await Video.updateOne({ _id: id }, { $set: set });
+    if (Object.keys(set).length) await db().update(videos).set(set).where(eq(videos.id, id));
   }
   revalidatePath("/videos");
   revalidatePath("/");
@@ -270,7 +290,8 @@ export async function updateVideo(id: string, patch: { featured?: boolean; move?
 export async function deleteVideo(id: string) {
   await admin();
   if (!objectId.safeParse(id).success) return;
-  await Video.deleteOne({ _id: id });
+  const [v] = await db().delete(videos).where(eq(videos.id, id)).returning({ coverImage: videos.coverImage });
+  await deleteUploaded(v?.coverImage);
   revalidatePath("/videos");
   revalidatePath("/");
   revalidatePath("/admin/videos");
@@ -291,8 +312,8 @@ export async function addResource(_: FormState, form: FormData): Promise<FormSta
   await admin();
   const parsed = resourceSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: "Please check the highlighted fields.", fields: fieldErrors(parsed.error.issues) };
-  const last = await Resource.findOne({ category: parsed.data.category }).sort({ order: -1 }).lean();
-  await Resource.create({ ...parsed.data, free: parsed.data.free === "on", order: (last?.order ?? 0) + 1 });
+  const [{ last }] = await db().select({ last: max(resources.order) }).from(resources).where(eq(resources.category, parsed.data.category));
+  await db().insert(resources).values({ ...parsed.data, free: parsed.data.free === "on", order: (last ?? 0) + 1 });
   revalidatePath("/resources");
   revalidatePath("/admin/resources");
   return { ok: true, message: "Resource added." };
@@ -301,7 +322,8 @@ export async function addResource(_: FormState, form: FormData): Promise<FormSta
 export async function deleteResource(id: string) {
   await admin();
   if (!objectId.safeParse(id).success) return;
-  await Resource.deleteOne({ _id: id });
+  const [r] = await db().delete(resources).where(eq(resources.id, id)).returning({ url: resources.url });
+  await deleteUploaded(r?.url);
   revalidatePath("/resources");
   revalidatePath("/admin/resources");
 }
@@ -311,7 +333,7 @@ export async function deleteResource(id: string) {
 export async function setMessageRead(id: string, read: boolean) {
   await admin();
   if (!objectId.safeParse(id).success) return;
-  await Message.updateOne({ _id: id }, { $set: { read } });
+  await db().update(messages).set({ read }).where(eq(messages.id, id));
   revalidatePath("/admin/messages");
   revalidatePath("/admin");
 }
@@ -319,6 +341,6 @@ export async function setMessageRead(id: string, read: boolean) {
 export async function deleteMessage(id: string) {
   await admin();
   if (!objectId.safeParse(id).success) return;
-  await Message.deleteOne({ _id: id });
+  await db().delete(messages).where(eq(messages.id, id));
   revalidatePath("/admin/messages");
 }

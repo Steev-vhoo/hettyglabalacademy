@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { desc } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { Post, type PostDoc } from "@/lib/models";
+import { posts as postsTable } from "@/lib/models";
 import { formatDate } from "@/lib/format";
 import { Notice, StatusPill } from "@/components/ui";
 import { AdminHeader, Panel, td, th } from "../ui";
@@ -9,8 +10,10 @@ export const metadata = { title: "Blog posts" };
 
 export default async function AdminBlog({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
   const sp = await searchParams;
-  await db();
-  const posts = await Post.find().sort({ updatedAt: -1 }).select("-content").lean<PostDoc[]>();
+  const posts = await db()
+    .select({ id: postsTable.id, title: postsTable.title, slug: postsTable.slug, category: postsTable.category, status: postsTable.status, featured: postsTable.featured, publishedAt: postsTable.publishedAt, updatedAt: postsTable.updatedAt })
+    .from(postsTable)
+    .orderBy(desc(postsTable.updatedAt));
   return (
     <>
       <AdminHeader title="Blog posts" intro="Write in plain text with simple formatting — the editor shows a live preview.">
@@ -23,8 +26,8 @@ export default async function AdminBlog({ searchParams }: { searchParams: Promis
             <thead><tr><th className={th}>Title</th><th className={th}>Category</th><th className={th}>Status</th><th className={th}>Updated</th></tr></thead>
             <tbody>
               {posts.map((p) => (
-                <tr key={String(p._id)}>
-                  <td className={td}><Link href={`/admin/blog/${p._id}`} className="font-semibold">{p.title}</Link>{p.featured && <span className="ml-2 pill bg-gold text-charcoal">Featured</span>}<br /><span className="text-muted">/blog/{p.slug}</span></td>
+                <tr key={p.id}>
+                  <td className={td}><Link href={`/admin/blog/${p.id}`} className="font-semibold">{p.title}</Link>{p.featured && <span className="ml-2 pill bg-gold text-charcoal">Featured</span>}<br /><span className="text-muted">/blog/{p.slug}</span></td>
                   <td className={td}>{p.category}</td>
                   <td className={td}><StatusPill status={p.status} />{p.status === "published" && p.publishedAt && p.publishedAt > new Date() && <span className="block text-xs text-muted">Scheduled {formatDate(p.publishedAt)}</span>}</td>
                   <td className={td}>{formatDate(p.updatedAt)}</td>

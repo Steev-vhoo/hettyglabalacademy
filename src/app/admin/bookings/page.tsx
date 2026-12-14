@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { db } from "@/lib/db";
-import { Booking, type BookingDoc } from "@/lib/models";
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, or, type SQL } from "drizzle-orm";
+import { db, isId } from "@/lib/db";
+import { bookings } from "@/lib/models";
 import { formatDate, money, STATUS_LABEL } from "@/lib/format";
 import { getSettings, releaseExpiredHolds } from "@/lib/booking";
 import { StatusPill } from "@/components/ui";
@@ -10,31 +11,30 @@ import { BookingEditor } from "./BookingEditor";
 
 export const metadata = { title: "Bookings" };
 
-const TABS = {
-  upcoming: { label: "Upcoming", filter: () => ({ status: { $in: ["pending", "confirmed"] }, $or: [{ startsAt: { $gte: new Date() } }, { startsAt: null }] }) },
-  pending: { label: "Needs action", filter: () => ({ status: "pending" }) },
-  awaiting: { label: "Awaiting payment", filter: () => ({ status: "pending_payment" }) },
-  past: { label: "Past", filter: () => ({ status: { $in: ["confirmed", "completed"] }, startsAt: { $lt: new Date() } }) },
-  cancelled: { label: "Cancelled", filter: () => ({ status: "cancelled" }) },
-  all: { label: "All", filter: () => ({}) },
-} as const;
+const TABS: Record<string, { label: string; filter: () => SQL | undefined }> = {
+  upcoming: { label: "Upcoming", filter: () => and(inArray(bookings.status, ["pending", "confirmed"]), or(gte(bookings.startsAt, new Date()), isNull(bookings.startsAt))) },
+  pending: { label: "Needs action", filter: () => eq(bookings.status, "pending") },
+  awaiting: { label: "Awaiting payment", filter: () => eq(bookings.status, "pending_payment") },
+  past: { label: "Past", filter: () => and(inArray(bookings.status, ["confirmed", "completed"]), lt(bookings.startsAt, new Date())) },
+  cancelled: { label: "Cancelled", filter: () => eq(bookings.status, "cancelled") },
+  all: { label: "All", filter: () => undefined },
+};
 
 type Props = { searchParams: Promise<{ tab?: string; id?: string; q?: string }> };
 
 export default async function BookingsPage({ searchParams }: Props) {
   const sp = await searchParams;
-  const tab = (sp.tab && sp.tab in TABS ? sp.tab : "upcoming") as keyof typeof TABS;
-  await db();
+  const tab = sp.tab && sp.tab in TABS ? sp.tab : "upcoming";
   await releaseExpiredHolds();
-  const filter: Record<string, unknown> = { ...TABS[tab].filter() };
-  if (sp.q) {
-    const rx = { $regex: sp.q.slice(0, 60).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
-    filter.$and = [{ $or: [{ name: rx }, { email: rx }, { phone: rx }, { "payment.reference": rx }] }];
-  }
-  const sort: Record<string, 1 | -1> = tab === "upcoming" ? { startsAt: 1 } : { startsAt: -1, createdAt: -1 };
+  const like = sp.q ? `%${sp.q.slice(0, 60).replace(/[\\%_]/g, "\\$&")}%` : null;
+  const filter = and(
+    TABS[tab].filter(),
+    like ? or(ilike(bookings.name, like), ilike(bookings.email, like), ilike(bookings.phone, like), ilike(bookings.paymentReference, like)) : undefined,
+  );
+  const order = tab === "upcoming" ? [asc(bookings.startsAt)] : [desc(bookings.startsAt), desc(bookings.createdAt)];
   const [rows, selected, settings] = await Promise.all([
-    Booking.find(filter).sort(sort).limit(200).lean<BookingDoc[]>(),
-    sp.id && /^[a-f0-9]{24}$/.test(sp.id) ? Booking.findById(sp.id).lean<BookingDoc>() : null,
+    db().select().from(bookings).where(filter).orderBy(...order).limit(200),
+    isId(sp.id) ? db().select().from(bookings).where(eq(bookings.id, sp.id)).limit(1).then((r) => r[0] ?? null) : null,
     getSettings(),
   ]);
   const tz = settings.timezone;
@@ -64,16 +64,16 @@ export default async function BookingsPage({ searchParams }: Props) {
               <thead><tr><th className={th}>Client</th><th className={th}>Service</th><th className={th}>When</th><th className={th}>Payment</th><th className={th}>Status</th></tr></thead>
               <tbody>
                 {rows.map((b) => (
-                  <tr key={String(b._id)} className={selected && String(selected._id) === String(b._id) ? "bg-burgundy-soft" : ""}>
+                  <tr key={b.id} className={selected?.id === b.id ? "bg-burgundy-soft" : ""}>
                     <td className={td}>
-                      <Link href={link({ id: String(b._id) })} className="font-semibold">{b.name}</Link>
+                      <Link href={link({ id: b.id })} className="font-semibold">{b.name}</Link>
                       <br /><span className="text-muted">{b.email}</span>
                     </td>
                     <td className={td}>{b.serviceName}</td>
                     <td className={td}>{b.startsAt ? formatDate(b.startsAt, { dateStyle: "medium", timeStyle: "short" }, tz) : "Course"}</td>
                     <td className={td}>
-                      {b.payment?.amount ? money(b.payment.amount, b.payment.currency || "CAD") : "Free"}
-                      <br /><StatusPill status={b.payment?.status ?? "free"} />
+                      {b.paymentAmount ? money(b.paymentAmount, b.paymentCurrency || "CAD") : "Free"}
+                      <br /><StatusPill status={b.paymentStatus} />
                     </td>
                     <td className={td}><StatusPill status={b.status} label={STATUS_LABEL[b.status]} /></td>
                   </tr>
@@ -85,9 +85,9 @@ export default async function BookingsPage({ searchParams }: Props) {
         </Panel>
         {selected ? (
           <BookingEditor
-            key={String(selected._id)}
+            key={selected.id}
             b={{
-              id: String(selected._id),
+              id: selected.id,
               name: selected.name,
               email: selected.email,
               phone: selected.phone ?? "",
@@ -99,8 +99,8 @@ export default async function BookingsPage({ searchParams }: Props) {
               session: `${selected.sessionType === "group" ? "Group" : "Individual"} · ${PLATFORM_LABEL[selected.platform ?? "zoom"]}`,
               clientWhen: selected.startsAt && selected.timezone ? `${formatDate(selected.startsAt, { dateStyle: "medium", timeStyle: "short" }, selected.timezone)} (${selected.timezone})` : "",
               status: selected.status,
-              payment: selected.payment?.amount ? `${money(selected.payment.amount, selected.payment.currency || "CAD")} · ${selected.payment.status} · ${selected.payment.provider}` : "Free",
-              reference: selected.payment?.reference ?? "",
+              payment: selected.paymentAmount ? `${money(selected.paymentAmount, selected.paymentCurrency || "CAD")} · ${selected.paymentStatus} · ${selected.paymentProvider}` : "Free",
+              reference: selected.paymentReference,
               meetingLink: selected.meetingLink ?? "",
               adminNotes: selected.adminNotes ?? "",
               phoneDigits: (selected.phone ?? "").replace(/\D/g, ""),

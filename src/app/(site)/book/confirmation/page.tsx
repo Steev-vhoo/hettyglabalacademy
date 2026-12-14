@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { eq } from "drizzle-orm";
 import { db, hasDb } from "@/lib/db";
-import { Booking, type BookingDoc } from "@/lib/models";
+import { bookings, type BookingDoc } from "@/lib/models";
 import { money } from "@/lib/format";
 import { PLATFORM_LABEL } from "@/lib/constants";
 import { markPaid } from "@/lib/booking";
@@ -20,19 +21,19 @@ export default async function ConfirmationPage({ searchParams }: Props) {
   const ref = sp.ref ?? "";
   let b: BookingDoc | null = null;
   if (hasDb() && /^HGA-[A-F0-9]{16}$/.test(ref)) {
-    await db();
-    b = await Booking.findOne({ "payment.reference": ref }).lean<BookingDoc>();
+    const find = async () => (await db().select().from(bookings).where(eq(bookings.paymentReference, ref)).limit(1))[0] ?? null;
+    b = await find();
     // Back from Stripe before the webhook arrived: check the session directly.
-    if (b?.status === "pending_payment" && b.payment?.provider === "stripe" && sp.session_id) {
+    if (b?.status === "pending_payment" && b.paymentProvider === "stripe" && sp.session_id) {
       const s = await getStripeSession(sp.session_id).catch(() => null);
       if (s?.payment_status === "paid" && s.metadata?.reference === ref) {
         await markPaid(ref, s.amount_total, s.currency);
-        b = await Booking.findOne({ "payment.reference": ref }).lean<BookingDoc>();
+        b = await find();
       }
     }
   }
 
-  const paid = b?.payment?.status === "paid";
+  const paid = b?.paymentStatus === "paid";
   const awaiting = b?.status === "pending_payment";
   const title = !b ? "Booking not found" : awaiting ? "Payment processing" : paid || b.status === "confirmed" ? "You're booked!" : "Booking received";
 
@@ -51,7 +52,7 @@ export default async function ConfirmationPage({ searchParams }: Props) {
               <dl className="grid gap-4 sm:grid-cols-2">
                 <div><dt className="text-sm text-muted">Service</dt><dd className="font-semibold">{b.serviceName}</dd></div>
                 <div><dt className="text-sm text-muted">When</dt><dd className="font-semibold">{b.startsAt ? <LocalTime iso={b.startsAt.toISOString()} /> : "Course enrolment"}</dd></div>
-                <div><dt className="text-sm text-muted">Payment</dt><dd className="font-semibold">{b.payment?.amount ? `${money(b.payment.amount, b.payment.currency || "CAD")} — ${paid ? "paid" : "unpaid"}` : "Free"}</dd></div>
+                <div><dt className="text-sm text-muted">Payment</dt><dd className="font-semibold">{b.paymentAmount ? `${money(b.paymentAmount, b.paymentCurrency || "CAD")} — ${paid ? "paid" : "unpaid"}` : "Free"}</dd></div>
                 <div><dt className="text-sm text-muted">Session</dt><dd className="font-semibold">{b.sessionType === "group" ? "Group" : "Individual"} · {PLATFORM_LABEL[b.platform ?? "zoom"]}</dd></div>
                 <div><dt className="text-sm text-muted">Reference</dt><dd className="font-mono text-sm">{ref}</dd></div>
               </dl>

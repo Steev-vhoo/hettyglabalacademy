@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { PostDoc } from "@/lib/models";
+import type { PostListItem } from "@/lib/queries";
 import { formatDate } from "@/lib/format";
 
 export function PostCover({ post, className = "" }: { post: Pick<PostDoc, "coverImage" | "coverAlt" | "title" | "category">; className?: string }) {
@@ -17,7 +18,7 @@ export function PostCover({ post, className = "" }: { post: Pick<PostDoc, "cover
   );
 }
 
-export function PostCard({ post }: { post: PostDoc }) {
+export function PostCard({ post }: { post: PostListItem }) {
   return (
     <Link href={`/blog/${post.slug}`} className="group flex flex-col gap-3 text-charcoal no-underline">
       <PostCover post={post} className="aspect-[16/10]" />

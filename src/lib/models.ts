@@ -1,287 +1,210 @@
-import mongoose, { Schema, type Model, type Types } from "mongoose";
-
-// Explicit interfaces (rather than InferSchemaType) keep the TypeScript compiler fast and the shapes easy to read.
-function model<T>(name: string, schema: Schema): Model<T> {
-  return (mongoose.models[name] as Model<T>) ?? mongoose.model<T>(name, schema as Schema<T>);
-}
-import { ACADEMIES, BOOKING_STATUSES, PLATFORMS, RESOURCE_CATEGORIES, SESSION_TYPES, type Academy, type BookingStatus, type Platform, type SessionType } from "./constants";
+/**
+ * Database tables (Neon Postgres, via Drizzle ORM). Field names match what the pages use; columns are snake_case.
+ * After changing this file run `npm run db:generate` to write a migration into /drizzle; migrations are applied
+ * automatically on each Vercel deploy (`npm run db:migrate`).
+ */
+import { sql } from "drizzle-orm";
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import type { Academy, BookingStatus, Platform, SessionType } from "./constants";
+import { RESOURCE_CATEGORIES } from "./constants";
 export { ACADEMIES, BOOKING_STATUSES, POST_CATEGORIES, RESOURCE_CATEGORIES, type Academy, type BookingStatus } from "./constants";
 
-type Base = { _id: Types.ObjectId; createdAt: Date; updatedAt: Date };
+const id = () => uuid("id").primaryKey().defaultRandom();
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date());
 
 /* ---------- Users (students + admins) ---------- */
-const userSchema = new Schema(
-  {
-    name: { type: String, required: true, trim: true },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    phone: { type: String, trim: true },
-    country: { type: String, trim: true },
-    stage: { type: String, trim: true },
-    interests: [{ type: String }],
-    passwordHash: { type: String, required: true, select: false },
-    role: { type: String, enum: ["student", "admin"], default: "student", index: true },
-    // Set once the student clicks the link in the welcome email. Until then, guest bookings made with this
-    // email are not shown in (or cancellable from) the account, since anyone can register with any address.
-    emailVerified: { type: Boolean, default: false },
-  },
-  { timestamps: true },
-);
-export interface UserDoc extends Base {
-  name: string;
-  email: string;
-  phone?: string;
-  country?: string;
-  stage?: string;
-  interests: string[];
-  passwordHash: string;
-  role: "student" | "admin";
-  emailVerified?: boolean;
-}
-export const User = model<UserDoc>("User", userSchema);
+export const users = pgTable("users", {
+  id: id(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(), // always stored lower-case
+  phone: text("phone"),
+  country: text("country"),
+  stage: text("stage"),
+  interests: text("interests").array().notNull().default(sql`'{}'::text[]`),
+  // Empty for accounts created with "Continue with Google".
+  passwordHash: text("password_hash"),
+  // Google account id ("sub"), set when the person signs in with Google.
+  googleId: text("google_id").unique(),
+  role: text("role").$type<"student" | "admin">().notNull().default("student"),
+  // Set once the student confirms their email (link in the welcome email, or by signing in with Google).
+  // Until then, guest bookings made with this email are not shown in (or cancellable from) the account.
+  emailVerified: boolean("email_verified").notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+export type UserDoc = typeof users.$inferSelect;
 
 /* ---------- Services: bookable consultations + courses ---------- */
-
-const serviceSchema = new Schema(
+export const services = pgTable(
+  "services",
   {
-    name: { type: String, required: true, trim: true },
-    slug: { type: String, required: true, unique: true },
-    kind: { type: String, enum: ["consultation", "course"], required: true },
-    academy: { type: String, enum: ACADEMIES, default: "general" },
-    summary: { type: String, default: "" },
-    durationMin: { type: Number, default: 60 }, // consultations
-    // Prices in minor units (pesewas / cents). null = not offered in that currency; 0 = free.
-    priceGHS: { type: Number, default: null },
-    priceCAD: { type: Number, default: null },
+    id: id(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    kind: text("kind").$type<"consultation" | "course">().notNull(),
+    academy: text("academy").$type<Academy>().notNull().default("general"),
+    summary: text("summary").notNull().default(""),
+    durationMin: integer("duration_min").notNull().default(60), // consultations
+    // Prices in minor units (pesewas / cents). null = not offered in that currency.
+    priceGHS: integer("price_ghs"),
+    priceCAD: integer("price_cad"),
     // Courses
-    startDate: { type: Date },
-    schedule: { type: String, default: "" },
-    seats: { type: Number, default: 0 }, // 0 = unlimited
-    formats: { type: [{ type: String, enum: SESSION_TYPES }], default: ["individual", "group"] },
-    active: { type: Boolean, default: true, index: true },
-    order: { type: Number, default: 0 },
+    startDate: timestamp("start_date", { withTimezone: true }),
+    schedule: text("schedule").notNull().default(""),
+    seats: integer("seats").notNull().default(0), // 0 = unlimited
+    formats: text("formats").array().$type<SessionType[]>().notNull().default(sql`'{individual,group}'::text[]`),
+    active: boolean("active").notNull().default(true),
+    order: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
   },
-  { timestamps: true },
+  (t) => [index("services_active_idx").on(t.active)],
 );
-export interface ServiceDoc extends Base {
-  name: string;
-  slug: string;
-  kind: "consultation" | "course";
-  academy: Academy;
-  summary?: string;
-  durationMin?: number;
-  priceGHS?: number | null;
-  priceCAD?: number | null;
-  startDate?: Date;
-  schedule?: string;
-  seats?: number;
-  formats?: SessionType[];
-  active: boolean;
-  order: number;
-}
-export const Service = model<ServiceDoc>("Service", serviceSchema);
+export type ServiceDoc = typeof services.$inferSelect;
 
-/* ---------- Availability / booking settings (single document) ---------- */
-const settingsSchema = new Schema({
-  key: { type: String, default: "main", unique: true },
-  timezone: { type: String, default: "America/Toronto" },
+/* ---------- Availability / booking settings (one row, key "main") ---------- */
+export const settings = pgTable("settings", {
+  key: text("key").primaryKey().default("main"),
+  timezone: text("timezone").notNull().default("Africa/Accra"),
   // Weekly opening hours in the admin's timezone, minutes from midnight. Several ranges per day allowed.
-  weekly: [{ day: Number, start: Number, end: Number, _id: false }],
-  blockedDates: [{ type: String }], // YYYY-MM-DD in admin timezone
-  slotStepMin: { type: Number, default: 30 },
-  bufferMin: { type: Number, default: 15 },
-  minNoticeHours: { type: Number, default: 12 },
-  maxDaysAhead: { type: Number, default: 45 },
+  weekly: jsonb("weekly").$type<{ day: number; start: number; end: number }[]>().notNull().default([]),
+  blockedDates: text("blocked_dates").array().notNull().default(sql`'{}'::text[]`), // YYYY-MM-DD in admin timezone
+  slotStepMin: integer("slot_step_min").notNull().default(30),
+  bufferMin: integer("buffer_min").notNull().default(15),
+  minNoticeHours: integer("min_notice_hours").notNull().default(12),
+  maxDaysAhead: integer("max_days_ahead").notNull().default(45),
 });
-export interface SettingsDoc {
-  key: string;
-  timezone?: string;
-  weekly?: { day: number; start: number; end: number }[];
-  blockedDates?: string[];
-  slotStepMin?: number;
-  bufferMin?: number;
-  minNoticeHours?: number;
-  maxDaysAhead?: number;
-}
-export const Settings = model<SettingsDoc>("Settings", settingsSchema);
+export type SettingsDoc = typeof settings.$inferSelect;
 
 /* ---------- Bookings ---------- */
-
-const bookingSchema = new Schema(
+export const bookings = pgTable(
+  "bookings",
   {
-    service: { type: Schema.Types.ObjectId, ref: "Service", required: true },
-    serviceName: { type: String, required: true },
-    kind: { type: String, enum: ["consultation", "course"], required: true },
-    user: { type: Schema.Types.ObjectId, ref: "User", index: true },
-    name: { type: String, required: true },
-    email: { type: String, required: true, lowercase: true, index: true },
-    phone: String,
-    country: String,
-    stage: String,
-    notes: String,
-    timezone: String, // client's timezone, for display in emails
-    sessionType: { type: String, enum: SESSION_TYPES, default: "individual" },
-    platform: { type: String, enum: PLATFORMS, default: "zoom" },
-    startsAt: { type: Date, index: true },
-    endsAt: Date,
-    // Set only while the booking holds a time slot; unique so two people can never hold the same slot.
-    slotKey: { type: String },
-    holdExpiresAt: Date,
-    status: { type: String, enum: BOOKING_STATUSES, default: "pending", index: true },
+    id: id(),
+    serviceId: uuid("service_id").notNull().references(() => services.id),
+    serviceName: text("service_name").notNull(),
+    kind: text("kind").$type<"consultation" | "course">().notNull(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    email: text("email").notNull(), // lower-case
+    phone: text("phone"),
+    country: text("country"),
+    stage: text("stage"),
+    notes: text("notes"),
+    timezone: text("timezone"), // client's timezone, for display in emails
+    sessionType: text("session_type").$type<SessionType>().notNull().default("individual"),
+    platform: text("platform").$type<Platform>().notNull().default("zoom"),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    // Set only while the booking holds a time slot; unique so two bookings can never hold the same start time.
+    // Overlapping times are prevented in lib/booking.ts (bookings are written under a lock).
+    slotKey: text("slot_key").unique(),
+    holdExpiresAt: timestamp("hold_expires_at", { withTimezone: true }),
+    status: text("status").$type<BookingStatus>().notNull().default("pending"),
     // Who cancelled it: "system" (abandoned checkout / expired hold) may be revived by a late payment; "student" and "admin" may not.
-    cancelledBy: { type: String, enum: ["system", "student", "admin"] },
-    payment: {
-      provider: { type: String, enum: ["none", "paystack", "stripe"], default: "none" },
-      amount: { type: Number, default: 0 },
-      currency: { type: String, default: "" },
-      reference: { type: String, index: true },
-      status: { type: String, enum: ["free", "unpaid", "paid", "refunded"], default: "free" },
-      paidAt: Date,
-    },
-    meetingLink: String,
-    adminNotes: String,
+    cancelledBy: text("cancelled_by").$type<"system" | "student" | "admin">(),
+    paymentProvider: text("payment_provider").$type<"none" | "paystack" | "stripe">().notNull().default("none"),
+    paymentAmount: integer("payment_amount").notNull().default(0), // minor units
+    paymentCurrency: text("payment_currency").notNull().default(""),
+    paymentReference: text("payment_reference").notNull().unique(),
+    paymentStatus: text("payment_status").$type<"free" | "unpaid" | "paid" | "refunded">().notNull().default("free"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    meetingLink: text("meeting_link"),
+    adminNotes: text("admin_notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
   },
-  { timestamps: true },
+  (t) => [
+    index("bookings_user_idx").on(t.userId),
+    index("bookings_email_idx").on(t.email),
+    index("bookings_status_idx").on(t.status),
+    index("bookings_starts_at_idx").on(t.startsAt),
+    index("bookings_service_idx").on(t.serviceId),
+  ],
 );
-bookingSchema.index({ slotKey: 1 }, { unique: true, partialFilterExpression: { slotKey: { $type: "string" } } });
-export interface BookingDoc extends Base {
-  service: Types.ObjectId;
-  serviceName: string;
-  kind: "consultation" | "course";
-  user?: Types.ObjectId;
-  name: string;
-  email: string;
-  phone?: string;
-  country?: string;
-  stage?: string;
-  notes?: string;
-  timezone?: string;
-  startsAt?: Date;
-  endsAt?: Date;
-  slotKey?: string;
-  holdExpiresAt?: Date;
-  status: BookingStatus;
-  cancelledBy?: "system" | "student" | "admin";
-  payment: {
-    provider: "none" | "paystack" | "stripe";
-    amount: number;
-    currency: string;
-    reference?: string;
-    status: "free" | "unpaid" | "paid" | "refunded";
-    paidAt?: Date;
-  };
-  meetingLink?: string;
-  adminNotes?: string;
-  sessionType?: SessionType;
-  platform?: Platform;
-}
-export const Booking = model<BookingDoc>("Booking", bookingSchema);
+export type BookingDoc = typeof bookings.$inferSelect;
 
 /* ---------- Blog ---------- */
-
-const postSchema = new Schema(
+export const posts = pgTable(
+  "posts",
   {
-    title: { type: String, required: true, trim: true },
-    slug: { type: String, required: true, unique: true },
-    excerpt: { type: String, default: "" },
-    content: { type: String, default: "" }, // Markdown
-    coverImage: { type: String, default: "" },
-    coverAlt: { type: String, default: "" },
-    category: { type: String, default: "Academy News" },
-    tags: [{ type: String }],
-    status: { type: String, enum: ["draft", "published"], default: "draft", index: true },
-    featured: { type: Boolean, default: false },
-    publishedAt: { type: Date, index: true },
-    metaTitle: { type: String, default: "" },
-    metaDescription: { type: String, default: "" },
-    author: { type: String, default: "Harriet K, RN" },
+    id: id(),
+    title: text("title").notNull(),
+    slug: text("slug").notNull().unique(),
+    excerpt: text("excerpt").notNull().default(""),
+    content: text("content").notNull().default(""), // Markdown
+    coverImage: text("cover_image").notNull().default(""),
+    coverAlt: text("cover_alt").notNull().default(""),
+    category: text("category").notNull().default("Academy News"),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    status: text("status").$type<"draft" | "published">().notNull().default("draft"),
+    featured: boolean("featured").notNull().default(false),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    metaTitle: text("meta_title").notNull().default(""),
+    metaDescription: text("meta_description").notNull().default(""),
+    author: text("author").notNull().default("Harriet K, RN"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
   },
-  { timestamps: true },
+  (t) => [index("posts_status_published_idx").on(t.status, t.publishedAt)],
 );
-export interface PostDoc extends Base {
-  title: string;
-  slug: string;
-  excerpt: string;
-  content: string;
-  coverImage: string;
-  coverAlt: string;
-  category: string;
-  tags: string[];
-  status: "draft" | "published";
-  featured: boolean;
-  publishedAt?: Date;
-  metaTitle: string;
-  metaDescription: string;
-  author: string;
-}
-export const Post = model<PostDoc>("Post", postSchema);
+export type PostDoc = typeof posts.$inferSelect;
 
 /* ---------- TikTok videos ---------- */
-const videoSchema = new Schema(
-  {
-    url: { type: String, required: true },
-    videoId: { type: String, required: true, unique: true },
-    title: { type: String, default: "" },
-    coverImage: { type: String, default: "" },
-    featured: { type: Boolean, default: true },
-    order: { type: Number, default: 0 },
-  },
-  { timestamps: true },
-);
-export interface VideoDoc extends Base {
-  url: string;
-  videoId: string;
-  title: string;
-  coverImage: string;
-  featured: boolean;
-  order: number;
-}
-export const Video = model<VideoDoc>("Video", videoSchema);
+export const videos = pgTable("videos", {
+  id: id(),
+  url: text("url").notNull(),
+  videoId: text("video_id").notNull().unique(),
+  title: text("title").notNull().default(""),
+  coverImage: text("cover_image").notNull().default(""),
+  featured: boolean("featured").notNull().default(true),
+  order: integer("sort_order").notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+export type VideoDoc = typeof videos.$inferSelect;
 
 /* ---------- Academy resources (study materials, guides, links) ---------- */
-const resourceSchema = new Schema(
-  {
-    title: { type: String, required: true, trim: true },
-    category: { type: String, enum: RESOURCE_CATEGORIES, required: true },
-    description: { type: String, default: "" },
-    url: { type: String, required: true }, // e.g. a Google Drive / Dropbox link to a PDF, or any web page
-    kind: { type: String, enum: ["download", "link", "video"], default: "download" },
-    free: { type: Boolean, default: true },
-    order: { type: Number, default: 0 },
-  },
-  { timestamps: true },
-);
-export interface ResourceDoc extends Base {
-  title: string;
-  category: (typeof RESOURCE_CATEGORIES)[number];
-  description: string;
-  url: string;
-  kind: "download" | "link" | "video";
-  free: boolean;
-  order: number;
-}
-export const Resource = model<ResourceDoc>("Resource", resourceSchema);
+export const resources = pgTable("resources", {
+  id: id(),
+  title: text("title").notNull(),
+  category: text("category").$type<(typeof RESOURCE_CATEGORIES)[number]>().notNull(),
+  description: text("description").notNull().default(""),
+  url: text("url").notNull(), // an uploaded file (Vercel Blob), a Google Drive / Dropbox link, or any web page
+  kind: text("kind").$type<"download" | "link" | "video">().notNull().default("download"),
+  free: boolean("free").notNull().default(true),
+  order: integer("sort_order").notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+export type ResourceDoc = typeof resources.$inferSelect;
 
 /* ---------- Contact messages + newsletter ---------- */
-const messageSchema = new Schema(
+export const messages = pgTable(
+  "messages",
   {
-    name: { type: String, required: true },
-    email: { type: String, required: true },
-    phone: String,
-    topic: String,
-    message: { type: String, required: true },
-    read: { type: Boolean, default: false, index: true },
+    id: id(),
+    name: text("name").notNull(),
+    email: text("email").notNull(),
+    phone: text("phone"),
+    topic: text("topic"),
+    message: text("message").notNull(),
+    read: boolean("read").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
   },
-  { timestamps: true },
+  (t) => [index("messages_read_idx").on(t.read)],
 );
-export interface MessageDoc extends Base {
-  name: string;
-  email: string;
-  phone?: string;
-  topic?: string;
-  message: string;
-  read: boolean;
-}
-export const Message = model<MessageDoc>("Message", messageSchema);
+export type MessageDoc = typeof messages.$inferSelect;
 
-const subscriberSchema = new Schema({ email: { type: String, required: true, unique: true, lowercase: true } }, { timestamps: true });
-export const Subscriber = model<Base & { email: string }>("Subscriber", subscriberSchema);
+export const subscribers = pgTable("subscribers", {
+  id: id(),
+  email: text("email").notNull().unique(),
+  createdAt: createdAt(),
+});
+
