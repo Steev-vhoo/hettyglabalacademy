@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Booking Terms", alternates: { canoni
 export default function TermsPage() {
   return (
     <>
-      <PageHero crumb="Terms" title="Booking terms" intro="Draft — to be confirmed before launch." />
+      <PageHero title="Booking terms" intro="Draft — to be confirmed before launch." />
       <section className="py-14">
         <div className="container-x prose-hga max-w-3xl">
           <h2>Sessions</h2>

@@ -33,7 +33,7 @@ export default async function BlogPage({ searchParams }: Props) {
 
   return (
     <>
-      <PageHero crumb="Blog" title="Guides, tips & updates" intro="Practical guidance for nursing students, nurses and exam candidates.">
+      <PageHero title="Guides, tips & updates" intro="Practical guidance for nursing students, nurses and exam candidates.">
         <form action="/blog" className="mt-2 flex w-full max-w-md gap-2" role="search">
           <label htmlFor="q" className="sr-only">Search articles</label>
           <input id="q" name="q" type="search" defaultValue={q} placeholder="Search articles…" className="input rounded-full" />

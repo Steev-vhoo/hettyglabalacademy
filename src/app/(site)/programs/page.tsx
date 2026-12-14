@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 export default function ProgramsPage() {
   return (
     <>
-      <PageHero crumb="Programs" title="Programs & academies" intro="Choose the support that fits where you are in your journey." />
+      <PageHero title="Programs & academies" intro="Choose the support that fits where you are in your journey." />
       <section className="py-20">
         <div className="container-x grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {programs.map((p, i) => {

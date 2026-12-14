@@ -38,7 +38,7 @@ export default async function ConfirmationPage({ searchParams }: Props) {
 
   return (
     <>
-      <PageHero crumb="Booking" title={title} />
+      <PageHero title={title} />
       <section className="py-14">
         <div className="container-x max-w-2xl">
           {!b ? (

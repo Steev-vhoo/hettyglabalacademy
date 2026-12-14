@@ -14,7 +14,6 @@ const NAVY = "/images/harriet-navy-scrubs.webp";
 export const media = {
   heroPortrait: { src: SUIT, focus: "52% 30%", alt: "Harriet K, nurse educator and founder of Hetty Global Academy, seated in a black suit in her office", label: "Nurse Educator", icon: "nurse" },
   heroClass: { src: COAT, focus: "50% 22%", alt: "Harriet K in a white coat with her stethoscope and RN badge", label: "Registered Nurse", icon: "nurse" },
-  heroStudy: { src: NAVY, focus: "50% 35%", alt: "Harriet K in navy scrubs with a Hetty Global Academy mug", label: "1:1 coaching", icon: "study" },
   aboutTop: { src: COAT, focus: "50% 25%", alt: "Harriet K, Registered Nurse, in a white coat", icon: "people" },
   aboutBottom: { src: SUIT, focus: "50% 22%", alt: "Harriet K, nurse educator, in her office", icon: "study" },
   videos: { src: SUIT, focus: "50% 20%", alt: "Harriet K, nurse educator", icon: "video" },

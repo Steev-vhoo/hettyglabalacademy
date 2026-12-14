@@ -33,7 +33,7 @@ export default async function ResourcesPage() {
 
   return (
     <>
-      <PageHero crumb="Resources" title="Academy resources" intro="Study materials, articles, videos and guides for nursing, CELPIP and English — gathered in one place." />
+      <PageHero title="Academy resources" intro="Study materials, articles, videos and guides for nursing, CELPIP and English — gathered in one place." />
 
       {/* Quick links */}
       <section className="py-14">
