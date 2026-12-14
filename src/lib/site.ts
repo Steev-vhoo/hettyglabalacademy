@@ -13,7 +13,8 @@ export const site = {
     "To become a globally recognized educational and mentorship institution, bridging knowledge, opportunity and professional development across borders.",
   url: (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, ""),
   email: process.env.NEXT_PUBLIC_CONTACT_EMAIL || "registerednursehetty.ca@gmail.com",
-  whatsapp: (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "").replace(/\D/g, ""),
+  // Harriet's WhatsApp: +1 (778) 682-6414. NEXT_PUBLIC_WHATSAPP_NUMBER overrides it.
+  whatsapp: (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "17786826414").replace(/\D/g, ""),
   founder: { name: "Harriet K", title: "Registered Nurse · Founder & CEO" },
   social: {
     tiktokHandle: process.env.NEXT_PUBLIC_TIKTOK_HANDLE || "stylenurse1",
