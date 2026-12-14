@@ -10,7 +10,6 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  serverExternalPackages: ["mongoose"],
   images: {
     // Blog covers are pasted as URLs; allow any https host and let Next optimise them.
     remotePatterns: [{ protocol: "https", hostname: "**" }],

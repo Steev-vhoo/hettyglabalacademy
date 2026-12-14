@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { asc } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { Service, type ServiceDoc } from "@/lib/models";
+import { services as servicesTable, type ServiceDoc } from "@/lib/models";
 import { formatDate, money } from "@/lib/format";
 import { Notice, StatusPill } from "@/components/ui";
 import { ACADEMY_LABEL } from "@/lib/constants";
@@ -10,7 +11,7 @@ import { ServiceForm, type ServiceInput } from "./ServiceForm";
 export const metadata = { title: "Services & courses" };
 
 const toInput = (s?: ServiceDoc): ServiceInput => ({
-  id: s ? String(s._id) : "",
+  id: s?.id ?? "",
   name: s?.name ?? "",
   kind: s?.kind ?? "consultation",
   academy: s?.academy ?? "general",
@@ -28,9 +29,8 @@ const toInput = (s?: ServiceDoc): ServiceInput => ({
 
 export default async function ServicesPage({ searchParams }: { searchParams: Promise<{ edit?: string; saved?: string }> }) {
   const sp = await searchParams;
-  await db();
-  const services = await Service.find().sort({ order: 1, name: 1 }).lean<ServiceDoc[]>();
-  const editing = sp.edit === "new" ? undefined : services.find((s) => String(s._id) === sp.edit);
+  const services = await db().select().from(servicesTable).orderBy(asc(servicesTable.order), asc(servicesTable.name));
+  const editing = sp.edit === "new" ? undefined : services.find((s) => s.id === sp.edit);
   const showForm = sp.edit === "new" || !!editing;
 
   return (
@@ -46,13 +46,13 @@ export default async function ServicesPage({ searchParams }: { searchParams: Pro
               <thead><tr><th className={th}>Service</th><th className={th}>Type</th><th className={th}>GHS</th><th className={th}>CAD</th><th className={th}>Status</th><th className={th}></th></tr></thead>
               <tbody>
                 {services.map((s) => (
-                  <tr key={String(s._id)}>
+                  <tr key={s.id}>
                     <td className={td}><strong>{s.name}</strong><br /><span className="text-muted">{ACADEMY_LABEL[s.academy]}</span></td>
                     <td className={td}>{s.kind === "course" ? `Course${s.startDate ? ` · ${formatDate(s.startDate)}` : ""}` : `${s.durationMin} min`}</td>
                     <td className={td}>{s.priceGHS != null ? money(s.priceGHS, "GHS") : "—"}</td>
                     <td className={td}>{s.priceCAD != null ? money(s.priceCAD, "CAD") : "—"}</td>
                     <td className={td}><StatusPill status={s.active ? "confirmed" : "cancelled"} label={s.active ? "Bookable" : "Hidden"} /></td>
-                    <td className={td}><Link href={`/admin/services?edit=${s._id}`} className="font-semibold">Edit</Link></td>
+                    <td className={td}><Link href={`/admin/services?edit=${s.id}`} className="font-semibold">Edit</Link></td>
                   </tr>
                 ))}
                 {services.length === 0 && <tr><td className={td} colSpan={6}>No services yet. Run <code>npm run seed</code> for starter services, or add one.</td></tr>}

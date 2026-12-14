@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { db, hasDb } from "@/lib/db";
-import { User, type UserDoc } from "@/lib/models";
+import { eq } from "drizzle-orm";
+import { db, hasDb, isId } from "@/lib/db";
+import { users } from "@/lib/models";
 import { activeServices, seatsLeft } from "@/lib/booking";
 import { getSession } from "@/lib/auth";
 import { paymentsEnabled } from "@/lib/payments";
@@ -29,13 +30,12 @@ export default async function BookPage({ searchParams }: Props) {
 
   if (hasDb()) {
     try {
-      await db();
       const rows = await activeServices();
       services = await Promise.all(
         rows.map(async (s) => {
           const left = s.kind === "course" ? await seatsLeft(s) : null;
           return {
-            id: String(s._id),
+            id: s.id,
             slug: s.slug,
             name: s.name,
             kind: s.kind as ServiceOption["kind"],
@@ -51,8 +51,8 @@ export default async function BookPage({ searchParams }: Props) {
         }),
       );
       const session = await getSession();
-      if (session) {
-        const u = await User.findById(session.sub).lean<UserDoc>();
+      if (session && isId(session.sub)) {
+        const [u] = await db().select().from(users).where(eq(users.id, session.sub)).limit(1);
         if (u) prefill = { name: u.name, email: u.email, phone: u.phone ?? "", country: u.country ?? "" };
       }
     } catch (e) {

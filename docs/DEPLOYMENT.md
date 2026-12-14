@@ -8,18 +8,21 @@ Everything below should be registered **in Hetty Global Academy's / Harriet's ow
 2. Register it at a registrar such as Cloudflare Registrar, Namecheap or Porkbun (about USD 10–15/year for a `.com`). Turn on **auto-renew** and **WHOIS privacy**, and enable 2-step login on the registrar account.
 3. Keep the registrar login with Harriet. Point DNS to the host in step 3 (the host shows the exact records to add).
 
-## 2. Database — MongoDB Atlas from the Vercel Marketplace
+## 2. Database (Neon) and file storage (Vercel Blob)
 
-The site stores its data in MongoDB. The simplest way is to add it from inside Vercel, so it's billed and managed with the hosting:
+Both are added from inside the Vercel project (step 3), so they're billed and managed with the hosting. Create the Vercel project first, then:
 
-1. Create the Vercel project first (step 3 below), then in the project open *Storage* (or *Integrations → Marketplace*) → **MongoDB Atlas** → *Install*.
-2. Choose the **free** plan and a region close to the Vercel functions (e.g. AWS `us-east-1` / Washington, D.C.), and connect it to this project for Production, Preview and Development.
-3. Vercel adds `MONGODB_URI` to the project's environment variables automatically. Nothing else is needed: the site reads that variable.
-4. Optional: to name the database (otherwise MongoDB uses a default name), edit `MONGODB_URI` and put a name such as `/hetty` before the `?` in the connection string.
-5. For `npm run seed` and `npm run create-admin` on your own computer, run `vercel env pull .env.local` (Vercel CLI) to copy the variables locally.
-6. The free plan has no automatic backups — upgrade when bookings become regular, or export data monthly.
+**Neon — the database** (bookings, students, services, blog posts, messages…)
+1. In the Vercel project: *Storage → Create Database* → **Neon** (Serverless Postgres) → choose the **free** plan and a region close to the Vercel functions (e.g. Washington, D.C. `iad1` / AWS `us-east-1`).
+2. Connect it to the project for Production, Preview and Development. Vercel adds `DATABASE_URL` (and `DATABASE_URL_UNPOOLED`) automatically; the site reads them.
+3. Nothing to install: on every deploy, Vercel runs the database migrations before building (`vercel-build` in `package.json`), so the tables are created and kept up to date.
+4. Optional: turn on Neon's *preview branches* so each Vercel preview gets its own copy of the database.
+5. Neon's free plan keeps a short history for point-in-time restore; for regular bookings, consider a paid plan or a monthly export (*Admin → Bookings → Export CSV*).
 
-(You can also create the cluster directly at mongodb.com/atlas and paste its connection string into `MONGODB_URI`; allow access from anywhere, `0.0.0.0/0`, since Vercel has no fixed IP addresses.)
+**Vercel Blob — uploaded files** (blog images, video covers, PDF guides on the Resources page)
+1. In the Vercel project: *Storage → Create Database* → **Blob** → create a store (public access) and connect it to the project. Vercel adds `BLOB_READ_WRITE_TOKEN` automatically.
+2. Redeploy. The *Upload* buttons then appear in the dashboard (blog cover image, "Upload image" in the post editor, video cover, resource file). Images up to 10 MB; documents up to 50 MB. Links (e.g. Google Drive) can still be pasted instead.
+3. Files are removed from Blob when the post, video or resource using them is deleted.
 
 ## 3. Hosting
 
@@ -30,9 +33,10 @@ The site stores its data in MongoDB. The simplest way is to add it from inside V
 Steps on Vercel:
 1. Push this project to a GitHub repository owned by the academy.
 2. vercel.com → *Add New Project* → import the repo.
-3. Add every variable from `.env.example` under *Settings → Environment Variables* (`MONGODB_URI` is added by the database step). Set `NEXT_PUBLIC_SITE_URL` to `https://yourdomain.com`.
+3. Add Neon and Blob (step 2), then every other variable from `.env.example` under *Settings → Environment Variables* (`DATABASE_URL` and `BLOB_READ_WRITE_TOKEN` are added for you). Set `NEXT_PUBLIC_SITE_URL` to `https://yourdomain.com` and `ADMIN_EMAIL` to Harriet's email address.
 4. Deploy, then *Settings → Domains* → add the domain and follow the DNS instructions.
-5. Run `npm run seed` (adds starter services, availability, and three popular @stylenurse1 TikTok videos) and `npm run create-admin` once from a computer with `.env.local` pointing at the production database.
+5. **Admin login:** with Google sign-in set up (below), Harriet signs in with Google using the `ADMIN_EMAIL` address and gets the dashboard straight away. Without Google sign-in, run `npm run create-admin` once (with `ADMIN_PASSWORD` set) from a computer, as in step 6.
+6. **Starter content:** on a computer with the project, run `vercel env pull .env.local` (copies the Vercel settings, including `DATABASE_URL`), then `npm run seed` (adds starter services with **example** prices, the usual 8–9 am Ghana-time availability, and three popular @stylenurse1 TikTok videos). Services, prices and hours can also be entered by hand in the dashboard instead.
 
 ## Sign in with Google
 
@@ -74,9 +78,9 @@ Confirmation and notification emails use SMTP. Any provider works: Google Worksp
 
 - [ ] Domain registered in the academy's name, DNS pointing at the host, HTTPS working
 - [ ] `AUTH_SECRET` set to a fresh random value (`openssl rand -base64 48`)
-- [ ] MongoDB Atlas added from the Vercel Marketplace (`MONGODB_URI` present in the project)
+- [ ] Neon and Blob added in Vercel *Storage* (`DATABASE_URL` and `BLOB_READ_WRITE_TOKEN` present); a deploy has run its migrations
 - [ ] Google sign-in: consent screen *In production*, redirect URI added, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` set; tried once with a personal Google account
-- [ ] Admin account created; `ADMIN_PASSWORD` removed from env files afterwards
+- [ ] `ADMIN_EMAIL` set and Harriet can open /admin (via Google, or `npm run create-admin`, then remove `ADMIN_PASSWORD`)
 - [ ] Real services and prices in *Admin → Services*; example services deleted or hidden
 - [ ] Availability and timezone set in *Admin → Availability*
 - [ ] Paystack and/or Stripe **live** keys and webhooks set; one real low-value test payment made and refunded

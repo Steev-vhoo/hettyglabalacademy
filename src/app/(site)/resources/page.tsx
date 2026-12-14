@@ -70,7 +70,7 @@ export default async function ResourcesPage() {
                   {items.length ? (
                     <ul className="flex flex-col divide-y divide-line">
                       {items.map((r) => (
-                        <li key={String(r._id)}>
+                        <li key={r.id}>
                           <a href={r.url} target="_blank" rel="noopener noreferrer" className="group flex items-center gap-4 py-3.5 text-charcoal no-underline">
                             <span className="flex-1">
                               <strong className="block group-hover:underline">{r.title}</strong>
@@ -109,7 +109,7 @@ export default async function ResourcesPage() {
               <SectionHeading eyebrow="Nursing educational articles" title="From the blog" />
               <Link href="/blog" className="btn-outline">All articles <Arrow /></Link>
             </div>
-            <div className="grid gap-8 md:grid-cols-3">{posts.map((p) => <PostCard key={String(p._id)} post={p} />)}</div>
+            <div className="grid gap-8 md:grid-cols-3">{posts.map((p) => <PostCard key={p.id} post={p} />)}</div>
           </div>
         </section>
       )}

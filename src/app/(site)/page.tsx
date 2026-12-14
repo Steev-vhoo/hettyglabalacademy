@@ -336,7 +336,7 @@ export default async function Home() {
               <SectionHeading eyebrow="Latest insights" title="Guides & updates from the blog" />
               <Link href="/blog" className="btn-outline">All articles <Arrow /></Link>
             </div>
-            <div className="grid gap-8 md:grid-cols-3">{posts.map((p) => <PostCard key={String(p._id)} post={p} />)}</div>
+            <div className="grid gap-8 md:grid-cols-3">{posts.map((p) => <PostCard key={p.id} post={p} />)}</div>
           </div>
         </section>
       )}

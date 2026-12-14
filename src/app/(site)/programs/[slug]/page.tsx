@@ -142,7 +142,7 @@ export default async function ProgramPage({ params }: Props) {
             <SectionHeading light eyebrow="Book online" title={`${p.name} — sessions & courses`} />
             <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
               {services.map((s) => (
-                <div key={String(s._id)} data-reveal className="flex flex-col gap-3 rounded-2xl border border-white/15 bg-white/5 p-6 transition-colors hover:bg-white/10">
+                <div key={s.id} data-reveal className="flex flex-col gap-3 rounded-2xl border border-white/15 bg-white/5 p-6 transition-colors hover:bg-white/10">
                   <span className="text-xs uppercase tracking-wider text-gold">{s.kind === "course" ? "Course" : `${s.durationMin} min session`}</span>
                   <h3 className="text-xl text-white">{s.name}</h3>
                   {s.summary && <p className="text-white/80">{s.summary}</p>}

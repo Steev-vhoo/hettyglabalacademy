@@ -91,7 +91,7 @@ export default async function PostPage({ params }: Props) {
       {related.length > 0 && (
         <div className="container-x mt-20 flex flex-col gap-8">
           <h2 className="text-3xl">Related articles</h2>
-          <div className="grid gap-8 md:grid-cols-3">{related.map((p) => <PostCard key={String(p._id)} post={p} />)}</div>
+          <div className="grid gap-8 md:grid-cols-3">{related.map((p) => <PostCard key={p.id} post={p} />)}</div>
         </div>
       )}
     </article>

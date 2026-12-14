@@ -1,5 +1,6 @@
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { Booking } from "@/lib/models";
+import { bookings } from "@/lib/models";
 import { markPaid } from "@/lib/booking";
 import { stripeSignatureValid } from "@/lib/payments";
 
@@ -24,11 +25,10 @@ export async function POST(req: Request) {
   if ((event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") && s.payment_status === "paid") {
     await markPaid(reference, s.amount_total, s.currency);
   } else if (event.type === "checkout.session.expired") {
-    await db();
-    await Booking.updateOne(
-      { "payment.reference": reference, status: "pending_payment" },
-      { $set: { status: "cancelled", cancelledBy: "system", adminNotes: "Checkout expired — slot released." }, $unset: { slotKey: 1 } },
-    );
+    await db()
+      .update(bookings)
+      .set({ status: "cancelled", cancelledBy: "system", slotKey: null, adminNotes: "Checkout expired — slot released." })
+      .where(and(eq(bookings.paymentReference, reference), eq(bookings.status, "pending_payment")));
   }
   return new Response("ok");
 }

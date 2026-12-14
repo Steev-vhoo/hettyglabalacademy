@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { db } from "@/lib/db";
-import { Booking, User, type BookingDoc, type UserDoc } from "@/lib/models";
+import { desc, eq, sql } from "drizzle-orm";
+import { db, isId } from "@/lib/db";
+import { bookings, users, type BookingDoc } from "@/lib/models";
 import { money, STATUS_LABEL } from "@/lib/format";
 import { logout } from "@/actions/auth";
 import { cancelMyBooking } from "@/actions/booking";
@@ -17,14 +18,13 @@ export const metadata: Metadata = { title: "My account", robots: { index: false 
 export default async function AccountPage({ searchParams }: { searchParams: Promise<{ welcome?: string; cancelled?: string; verify?: string }> }) {
   const session = await requireUser("/account");
   const sp = await searchParams;
-  await db();
-  const user = await User.findById(session.sub).lean<UserDoc>();
-  const bookings = user
-    ? await Booking.find({ $or: myBookingsFilter(user) }).sort({ startsAt: -1, createdAt: -1 }).limit(100).lean<BookingDoc[]>()
+  const [user] = isId(session.sub) ? await db().select().from(users).where(eq(users.id, session.sub)).limit(1) : [];
+  const myBookings = user
+    ? await db().select().from(bookings).where(myBookingsFilter(user)).orderBy(sql`${bookings.startsAt} desc nulls last`, desc(bookings.createdAt)).limit(100)
     : [];
   const now = Date.now();
-  const upcoming = bookings.filter((b) => b.status !== "cancelled" && (!b.startsAt || b.startsAt.getTime() > now));
-  const past = bookings.filter((b) => !upcoming.includes(b));
+  const upcoming = myBookings.filter((b) => b.status !== "cancelled" && (!b.startsAt || b.startsAt.getTime() > now));
+  const past = myBookings.filter((b) => !upcoming.includes(b));
 
   const Row = ({ b }: { b: BookingDoc }) => (
     <li className="flex flex-wrap items-center justify-between gap-4 border-b border-line py-5 last:border-0">
@@ -34,10 +34,10 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         {b.meetingLink && b.status === "confirmed" && <a href={b.meetingLink} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold">Join meeting ↗</a>}
       </div>
       <div className="flex items-center gap-3">
-        {b.payment?.amount ? <span className="text-sm">{money(b.payment.amount, b.payment.currency || "CAD")}</span> : null}
+        {b.paymentAmount ? <span className="text-sm">{money(b.paymentAmount, b.paymentCurrency || "CAD")}</span> : null}
         <StatusPill status={b.status} label={STATUS_LABEL[b.status]} />
         {["pending", "pending_payment"].includes(b.status) && (
-          <form action={cancelMyBooking.bind(null, String(b._id))}>
+          <form action={cancelMyBooking.bind(null, b.id)}>
             <button type="submit" className="btn-outline btn-sm border-line">Cancel</button>
           </form>
         )}
@@ -65,12 +65,12 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         {user && user.role === "student" && !user.emailVerified && <ResendVerification email={user.email} />}
         <div className="rounded-3xl bg-white p-6 sm:p-8">
           <h2 className="mb-2 text-2xl">Upcoming</h2>
-          {upcoming.length ? <ul>{upcoming.map((b) => <Row key={String(b._id)} b={b} />)}</ul> : <p className="py-4 text-muted">No upcoming bookings. <Link href="/book">Book a session</Link>.</p>}
+          {upcoming.length ? <ul>{upcoming.map((b) => <Row key={b.id} b={b} />)}</ul> : <p className="py-4 text-muted">No upcoming bookings. <Link href="/book">Book a session</Link>.</p>}
         </div>
         {past.length > 0 && (
           <div className="rounded-3xl bg-white p-6 sm:p-8">
             <h2 className="mb-2 text-2xl">Past &amp; cancelled</h2>
-            <ul>{past.map((b) => <Row key={String(b._id)} b={b} />)}</ul>
+            <ul>{past.map((b) => <Row key={b.id} b={b} />)}</ul>
           </div>
         )}
         <p className="text-sm text-muted">To update your details or reschedule, message us on WhatsApp or reply to your confirmation email.</p>

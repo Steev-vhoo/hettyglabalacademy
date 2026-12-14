@@ -1,7 +1,7 @@
 import "server-only";
+import { and, asc, count, eq, gt, gte, inArray, isNotNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, isDuplicateKey } from "./db";
-import type { Types } from "mongoose";
-import { Booking, Service, Settings, type BookingDoc, type ServiceDoc, type SettingsDoc, type UserDoc } from "./models";
+import { bookings, services, settings, type BookingDoc, type ServiceDoc, type UserDoc } from "./models";
 import { generateSlots, type Interval, type SlotSettings } from "./slots";
 import { adminEmail, sendMail } from "./mail";
 import { formatDate, money } from "./format";
@@ -9,6 +9,10 @@ import { site } from "./site";
 import { PLATFORM_LABEL } from "./constants";
 
 export const HOLD_MINUTES = 30;
+
+type Db = ReturnType<typeof db>;
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type Conn = Db | Tx;
 
 const DEFAULT_SETTINGS: SlotSettings = {
   // Usual window: 8:00–9:00 am Ghana time (GMT), Monday–Saturday. Change it any time in Admin › Availability.
@@ -21,101 +25,116 @@ const DEFAULT_SETTINGS: SlotSettings = {
   maxDaysAhead: 45,
 };
 
-export async function getSettings(): Promise<SlotSettings> {
-  await db();
-  const s = await Settings.findOne({ key: "main" }).lean<SettingsDoc>();
+export async function getSettings(conn: Conn = db()): Promise<SlotSettings> {
+  const [s] = await conn.select().from(settings).where(eq(settings.key, "main")).limit(1);
   if (!s) return DEFAULT_SETTINGS;
   return {
-    timezone: s.timezone ?? DEFAULT_SETTINGS.timezone,
-    weekly: (s.weekly ?? []).map((w) => ({ day: Number(w.day), start: Number(w.start), end: Number(w.end) })),
-    blockedDates: s.blockedDates ?? [],
-    slotStepMin: s.slotStepMin ?? 30,
-    bufferMin: s.bufferMin ?? 15,
-    minNoticeHours: s.minNoticeHours ?? 12,
-    maxDaysAhead: s.maxDaysAhead ?? 45,
+    timezone: s.timezone,
+    weekly: s.weekly.map((w) => ({ day: Number(w.day), start: Number(w.start), end: Number(w.end) })),
+    blockedDates: s.blockedDates,
+    slotStepMin: s.slotStepMin,
+    bufferMin: s.bufferMin,
+    minNoticeHours: s.minNoticeHours,
+    maxDaysAhead: s.maxDaysAhead,
   };
 }
 
 /** Frees slots held by checkouts that were abandoned. */
-export async function releaseExpiredHolds() {
-  await Booking.updateMany(
-    { status: "pending_payment", holdExpiresAt: { $lt: new Date() } },
-    { $set: { status: "cancelled", cancelledBy: "system", adminNotes: "Payment not completed — slot released automatically." }, $unset: { slotKey: 1 } },
-  );
+export async function releaseExpiredHolds(conn: Conn = db()) {
+  await conn
+    .update(bookings)
+    .set({ status: "cancelled", cancelledBy: "system", slotKey: null, adminNotes: "Payment not completed — slot released automatically." })
+    .where(and(eq(bookings.status, "pending_payment"), lt(bookings.holdExpiresAt, new Date())));
 }
 
-async function busyIntervals(): Promise<Interval[]> {
-  const rows = await Booking.find(
-    { slotKey: { $type: "string" }, startsAt: { $gte: new Date(Date.now() - 86400_000) } },
-    { startsAt: 1, endsAt: 1 },
-  ).lean();
+async function busyIntervals(conn: Conn = db()): Promise<Interval[]> {
+  const rows = await conn
+    .select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt })
+    .from(bookings)
+    .where(and(isNotNull(bookings.slotKey), gte(bookings.startsAt, new Date(Date.now() - 86400_000))));
   return rows.filter((r) => r.startsAt && r.endsAt).map((r) => ({ start: r.startsAt!.getTime(), end: r.endsAt!.getTime() }));
 }
 
 export async function availableSlots(service: Pick<ServiceDoc, "durationMin">) {
-  await db();
   await releaseExpiredHolds();
-  const [settings, busy] = await Promise.all([getSettings(), busyIntervals()]);
-  return generateSlots(settings, service.durationMin ?? 60, busy);
+  const [s, busy] = await Promise.all([getSettings(), busyIntervals()]);
+  return generateSlots(s, service.durationMin ?? 60, busy);
 }
 
 /**
- * Other bookings holding a time slot that overlaps `b` (including the buffer between sessions).
- * The unique slotKey index only stops two bookings with the *same* start; this catches 8:00 vs 8:30.
- * With `olderOnly`, only bookings created before `b` count, so of two simultaneous bookings exactly one gives way.
+ * Every write that takes a time slot or a course seat runs inside this transaction-scoped lock, so two people
+ * booking at the same moment are handled one after the other and can't both get an overlapping time or the last seat.
  */
-export async function overlappingBookings(
-  b: { _id: Types.ObjectId; startsAt?: Date | null; endsAt?: Date | null },
-  { olderOnly = false } = {},
-) {
-  if (!b.startsAt || !b.endsAt) return [];
-  const { bufferMin } = await getSettings();
+const BOOKING_LOCK = 4_815_162_342;
+export function withBookingLock<T>(fn: (tx: Tx) => Promise<T>) {
+  return db().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${BOOKING_LOCK})`);
+    return fn(tx);
+  });
+}
+
+/** True when another booking holds a time overlapping [startsAt, endsAt], including the buffer between sessions. */
+export async function overlapsAnotherBooking(conn: Conn, b: { id?: string; startsAt: Date; endsAt: Date }) {
+  const { bufferMin } = await getSettings(conn);
   const pad = bufferMin * 60_000;
-  return Booking.find(
-    {
-      _id: olderOnly ? { $lt: b._id } : { $ne: b._id },
-      slotKey: { $type: "string" },
-      startsAt: { $lt: new Date(b.endsAt.getTime() + pad) },
-      endsAt: { $gt: new Date(b.startsAt.getTime() - pad) },
-    },
-    { _id: 1 },
-  ).lean();
+  const [row] = await conn
+    .select({ id: bookings.id })
+    .from(bookings)
+    .where(
+      and(
+        isNotNull(bookings.slotKey),
+        b.id ? ne(bookings.id, b.id) : undefined,
+        lt(bookings.startsAt, new Date(b.endsAt.getTime() + pad)),
+        gt(bookings.endsAt, new Date(b.startsAt.getTime() - pad)),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
 }
 
-const holdsSeat = () => ({
-  $or: [{ status: { $in: ["pending", "confirmed", "completed"] } }, { status: "pending_payment", holdExpiresAt: { $gt: new Date() } }],
-});
+const holdsSeat = () =>
+  or(inArray(bookings.status, ["pending", "confirmed", "completed"]), and(eq(bookings.status, "pending_payment"), gt(bookings.holdExpiresAt, new Date())));
 
-export async function seatsLeft(service: ServiceDoc) {
+export async function seatsLeft(service: Pick<ServiceDoc, "id" | "seats">, conn: Conn = db()) {
   if (!service.seats) return Infinity;
-  const taken = await Booking.countDocuments({ service: service._id, ...holdsSeat() });
-  return Math.max(0, service.seats - taken);
+  const [{ n }] = await conn.select({ n: count() }).from(bookings).where(and(eq(bookings.serviceId, service.id), holdsSeat()));
+  return Math.max(0, service.seats - n);
 }
 
 /**
- * Checked after a course booking is inserted: true when it is beyond the seat limit, counting only bookings
- * created up to and including it. Two simultaneous enrolments for the last seat: the later one loses.
+ * Saves a new booking, re-checking under the booking lock that its time is still free (consultations)
+ * or that a seat is left (courses).
  */
-export async function overSeatLimit(service: ServiceDoc, bookingId: Types.ObjectId) {
-  if (!service.seats) return false;
-  const upToMine = await Booking.countDocuments({ service: service._id, _id: { $lte: bookingId }, ...holdsSeat() });
-  return upToMine > service.seats;
+export async function reserveBooking(service: ServiceDoc, values: typeof bookings.$inferInsert) {
+  return withBookingLock(async (tx): Promise<{ booking: BookingDoc } | { error: "taken" | "full" }> => {
+    await releaseExpiredHolds(tx);
+    if (values.startsAt && values.endsAt && (await overlapsAnotherBooking(tx, { startsAt: values.startsAt, endsAt: values.endsAt }))) {
+      return { error: "taken" };
+    }
+    if (service.kind === "course" && (await seatsLeft(service, tx)) <= 0) return { error: "full" };
+    try {
+      const [booking] = await tx.insert(bookings).values(values).returning();
+      return { booking };
+    } catch (e) {
+      if (isDuplicateKey(e)) return { error: "taken" };
+      throw e;
+    }
+  });
 }
 
 /**
  * Bookings a student may see and cancel: ones made while signed in, plus guest bookings under their email,
  * but only once they've proved they own that email (anyone can register with any address).
  */
-export function myBookingsFilter(user: Pick<UserDoc, "_id" | "email" | "emailVerified">) {
-  return [{ user: user._id }, ...(user.emailVerified ? [{ email: user.email }] : [])];
+export function myBookingsFilter(user: Pick<UserDoc, "id" | "email" | "emailVerified">): SQL {
+  return user.emailVerified ? or(eq(bookings.userId, user.id), eq(bookings.email, user.email))! : eq(bookings.userId, user.id);
 }
 
 export async function activeServices() {
-  await db();
-  return Service.find({ active: true }).sort({ order: 1, name: 1 }).lean<ServiceDoc[]>();
+  return db().select().from(services).where(eq(services.active, true)).orderBy(asc(services.order), asc(services.name));
 }
 
-const addNote = (existing: string | undefined, note: string) => (existing ? `${existing}\n${note}` : note);
+const addNote = (existing: string | null | undefined, note: string) => (existing ? `${existing}\n${note}` : note);
 
 /**
  * Marks a booking paid after the provider confirms it. Idempotent and safe to call concurrently (the payment
@@ -123,56 +142,55 @@ const addNote = (existing: string | undefined, note: string) => (existing ? `${e
  * to confirm the booking and send emails. Checks amount and currency.
  */
 export async function markPaid(reference: string, amount: number, currency: string) {
-  await db();
-  const found = await Booking.findOne({ "payment.reference": reference });
+  const conn = db();
+  const [found] = await conn.select().from(bookings).where(eq(bookings.paymentReference, reference)).limit(1);
   if (!found) return { ok: false as const, reason: "not_found" };
-  if (found.payment?.status === "paid") return { ok: true as const, booking: found };
-  if (found.payment?.amount !== amount || found.payment?.currency?.toUpperCase() !== currency.toUpperCase()) {
+  if (found.paymentStatus === "paid") return { ok: true as const, booking: found };
+  if (found.paymentAmount !== amount || found.paymentCurrency.toUpperCase() !== currency.toUpperCase()) {
     console.error(`[payments] amount mismatch for ${reference}: got ${amount} ${currency}`);
     return { ok: false as const, reason: "amount_mismatch" };
   }
 
-  const booking = await Booking.findOneAndUpdate(
-    { _id: found._id, "payment.status": { $ne: "paid" } },
-    { $set: { "payment.status": "paid", "payment.paidAt": new Date() }, $unset: { holdExpiresAt: 1 } },
-    { new: true },
-  );
-  if (!booking) return { ok: true as const, booking: found }; // another request recorded this payment first
+  const [claimed] = await conn
+    .update(bookings)
+    .set({ paymentStatus: "paid", paidAt: new Date(), holdExpiresAt: null })
+    .where(and(eq(bookings.id, found.id), ne(bookings.paymentStatus, "paid")))
+    .returning();
+  if (!claimed) return { ok: true as const, booking: found }; // another request recorded this payment first
 
   // Cancelled by the student or by Harriet while the payment page was still open: keep the payment, don't revive it.
-  if (booking.status === "cancelled" && booking.cancelledBy !== "system") {
-    booking.adminNotes = addNote(booking.adminNotes, "Paid after this booking was cancelled — please refund or rebook.");
-    await booking.save();
-    await sendMail(adminEmail(), `[HGA] Payment received for a cancelled booking — ${booking.name}`, [
-      `${booking.name} (${booking.email}, ${booking.phone || "no phone"}) paid ${money(amount, currency.toUpperCase())} for ${booking.serviceName}, but the booking had already been cancelled.`,
+  if (claimed.status === "cancelled" && claimed.cancelledBy !== "system") {
+    const [b] = await conn
+      .update(bookings)
+      .set({ adminNotes: addNote(claimed.adminNotes, "Paid after this booking was cancelled — please refund or rebook.") })
+      .where(eq(bookings.id, claimed.id))
+      .returning();
+    await sendMail(adminEmail(), `[HGA] Payment received for a cancelled booking — ${b.name}`, [
+      `${b.name} (${b.email}, ${b.phone || "no phone"}) paid ${money(amount, currency.toUpperCase())} for ${b.serviceName}, but the booking had already been cancelled.`,
       `Reference: ${reference}`,
       "Please refund the payment or agree a new time with them.",
       `Open: ${site.url}/admin/bookings`,
     ]);
-    return { ok: true as const, booking };
+    return { ok: true as const, booking: b };
   }
 
-  booking.status = "confirmed";
-  booking.cancelledBy = undefined;
-  // A hold that expired while the client was paying gave up its slot: take it back if it's still free.
-  const retaking = Boolean(booking.startsAt && !booking.slotKey);
-  if (retaking) booking.slotKey = booking.startsAt!.toISOString();
-  let slotLost = false;
-  try {
-    await booking.save();
-  } catch (e) {
-    if (!isDuplicateKey(e)) throw e;
-    slotLost = true;
-  }
-  if (!slotLost && retaking && (await overlappingBookings(booking)).length > 0) slotLost = true;
-  if (slotLost) {
-    // Someone else took the time while the client was paying: keep the payment, flag for Harriet.
-    booking.slotKey = undefined;
-    booking.status = "pending";
-    booking.adminNotes = addNote(booking.adminNotes, "Paid after the slot hold expired and the time was taken — please reschedule.");
-    await booking.save();
-  }
-  await notifyBooking(booking.toObject() as BookingDoc, "paid");
+  // A hold that expired while the client was paying gave up its slot: take it back if the time is still free.
+  const booking = await withBookingLock(async (tx) => {
+    const retaking = Boolean(claimed.startsAt && claimed.endsAt && !claimed.slotKey);
+    const free = !retaking || !(await overlapsAnotherBooking(tx, { id: claimed.id, startsAt: claimed.startsAt!, endsAt: claimed.endsAt! }));
+    const [b] = await tx
+      .update(bookings)
+      .set(
+        free
+          ? { status: "confirmed", cancelledBy: null, ...(retaking ? { slotKey: claimed.startsAt!.toISOString() } : {}) }
+          : // Someone else took the time while the client was paying: keep the payment, flag for Harriet.
+            { status: "pending", cancelledBy: null, slotKey: null, adminNotes: addNote(claimed.adminNotes, "Paid after the slot hold expired and the time was taken — please reschedule.") },
+      )
+      .where(eq(bookings.id, claimed.id))
+      .returning();
+    return b;
+  });
+  await notifyBooking(booking, "paid");
   return { ok: true as const, booking };
 }
 
@@ -180,7 +198,7 @@ export async function notifyBooking(b: BookingDoc, event: "new" | "paid" | "conf
   const when = b.startsAt
     ? `${formatDate(b.startsAt, { dateStyle: "full", timeStyle: "short" }, b.timezone || undefined)} (${b.timezone || "UTC"})`
     : "Course enrolment";
-  const price = b.payment?.amount ? money(b.payment.amount, b.payment.currency || "CAD") : "Free";
+  const price = b.paymentAmount ? money(b.paymentAmount, b.paymentCurrency || "CAD") : "Free";
   const subject = {
     new: `Booking received: ${b.serviceName}`,
     paid: `Payment received — you're booked: ${b.serviceName}`,
@@ -209,7 +227,7 @@ export async function notifyBooking(b: BookingDoc, event: "new" | "paid" | "conf
       `Service: ${b.serviceName}`,
       `When: ${when}`,
       `Session: ${b.sessionType ?? "individual"} · ${PLATFORM_LABEL[b.platform ?? "zoom"]}`,
-      `Payment: ${price} (${b.payment?.status})`,
+      `Payment: ${price} (${b.paymentStatus})`,
       `Notes: ${b.notes || "—"}`,
       `Open: ${site.url}/admin/bookings`,
     ]);

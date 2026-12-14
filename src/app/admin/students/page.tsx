@@ -1,28 +1,28 @@
+import { count, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { Booking, Subscriber, User, type UserDoc } from "@/lib/models";
+import { bookings, subscribers, users } from "@/lib/models";
 import { formatDate } from "@/lib/format";
 import { AdminHeader, Panel, td, th } from "../ui";
 
 export const metadata = { title: "Students" };
 
 export default async function StudentsPage() {
-  await db();
-  const [students, counts, subscribers] = await Promise.all([
-    User.find({ role: "student" }).sort({ createdAt: -1 }).limit(500).lean<UserDoc[]>(),
-    Booking.aggregate<{ _id: string; n: number }>([{ $match: { status: { $ne: "cancelled" } } }, { $group: { _id: "$email", n: { $sum: 1 } } }]),
-    Subscriber.countDocuments(),
+  const [students, counts, [{ n: subscriberCount }]] = await Promise.all([
+    db().select().from(users).where(eq(users.role, "student")).orderBy(desc(users.createdAt)).limit(500),
+    db().select({ email: bookings.email, n: count() }).from(bookings).where(ne(bookings.status, "cancelled")).groupBy(bookings.email),
+    db().select({ n: count() }).from(subscribers),
   ]);
-  const byEmail = new Map(counts.map((c) => [c._id, c.n]));
+  const byEmail = new Map(counts.map((c) => [c.email, c.n]));
   return (
     <>
-      <AdminHeader title="Students" intro={`${students.length} registered students · ${subscribers} newsletter subscribers`} />
+      <AdminHeader title="Students" intro={`${students.length} registered students · ${subscriberCount} newsletter subscribers`} />
       <Panel>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px]">
             <thead><tr><th className={th}>Name</th><th className={th}>Contact</th><th className={th}>Country</th><th className={th}>Stage</th><th className={th}>Interests</th><th className={th}>Bookings</th><th className={th}>Joined</th></tr></thead>
             <tbody>
               {students.map((u) => (
-                <tr key={String(u._id)}>
+                <tr key={u.id}>
                   <td className={td}><strong>{u.name}</strong></td>
                   <td className={td}><a href={`mailto:${u.email}`}>{u.email}</a><br /><span className="text-muted">{u.phone}</span></td>
                   <td className={td}>{u.country}</td>

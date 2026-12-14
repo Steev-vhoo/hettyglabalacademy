@@ -1,21 +1,23 @@
 import { notFound } from "next/navigation";
-import { db } from "@/lib/db";
-import { Post, type PostDoc } from "@/lib/models";
+import { eq } from "drizzle-orm";
+import { db, isId } from "@/lib/db";
+import { posts } from "@/lib/models";
+import { blobEnabled } from "@/lib/blob";
 import { PostEditor } from "../PostEditor";
 
 export const metadata = { title: "Edit post" };
 
 export default async function EditPost({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string }> }) {
   const { id } = await params;
-  if (!/^[a-f0-9]{24}$/.test(id)) notFound();
-  await db();
-  const p = await Post.findById(id).lean<PostDoc>();
+  if (!isId(id)) notFound();
+  const [p] = await db().select().from(posts).where(eq(posts.id, id)).limit(1);
   if (!p) notFound();
   return (
     <PostEditor
+      uploads={blobEnabled()}
       justCreated={!!(await searchParams).saved}
       post={{
-        id: String(p._id),
+        id: p.id,
         title: p.title,
         slug: p.slug,
         excerpt: p.excerpt,

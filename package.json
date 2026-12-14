@@ -9,16 +9,22 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "node --test --experimental-strip-types --experimental-test-module-mocks tests/*.test.ts",
-    "create-admin": "node --env-file=.env.local scripts/create-admin.mjs",
-    "seed": "node --env-file=.env.local scripts/seed.mjs"
+    "create-admin": "node --env-file-if-exists=.env.local scripts/create-admin.mjs",
+    "seed": "node --env-file-if-exists=.env.local scripts/seed.mjs",
+    "vercel-build": "node scripts/migrate.mjs && next build",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
+    "test:db": "node --conditions=react-server --import tsx --test tests/db/*.db-test.mts"
   },
   "dependencies": {
+    "@vercel/blob": "2.9.0",
     "bcryptjs": "3.0.3",
+    "drizzle-orm": "0.45.4",
     "jose": "6.2.18",
     "marked": "18.3.0",
-    "mongoose": "8.24.11",
     "next": "15.5.29",
     "nodemailer": "7.0.13",
+    "pg": "8.23.1",
     "react": "19.1.10",
     "react-dom": "19.1.10",
     "sanitize-html": "2.18.2",
@@ -30,12 +36,15 @@
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "22.20.7",
     "@types/nodemailer": "7.0.12",
+    "@types/pg": "8.23.1",
     "@types/react": "19.1.17",
     "@types/react-dom": "19.1.11",
     "@types/sanitize-html": "2.16.2",
+    "drizzle-kit": "0.31.11",
     "eslint": "9.39.5",
     "eslint-config-next": "15.5.29",
     "tailwindcss": "4.3.5",
+    "tsx": "4.23.16",
     "typescript": "5.9.3"
   }
 }

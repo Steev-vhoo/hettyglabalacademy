@@ -9,6 +9,9 @@ import { POST_CATEGORIES } from "@/lib/constants";
 import { slugify } from "@/lib/format";
 import { Notice } from "@/components/ui";
 import { FieldError, SubmitButton } from "@/components/forms/SubmitButton";
+import { UploadField } from "@/components/forms/UploadField";
+import { upload } from "@vercel/blob/client";
+import { UPLOAD_RULES, uploadPathname } from "@/lib/upload-rules";
 
 type P = {
   id: string; title: string; slug: string; excerpt: string; content: string; coverImage: string; coverAlt: string; category: string;
@@ -28,7 +31,7 @@ const TOOLS: { label: string; title: string; before: string; after?: string; blo
   { label: "TikTok", title: "Embed a TikTok video", before: "\n::tiktok https://www.tiktok.com/@stylenurse1/video/", after: "\n", block: true },
 ];
 
-export function PostEditor({ post, justCreated }: { post: P; justCreated?: boolean }) {
+export function PostEditor({ post, justCreated, uploads }: { post: P; justCreated?: boolean; uploads: boolean }) {
   const [state, action] = useActionState(savePost, initialState);
   const [title, setTitle] = useState(post.title);
   const [slug, setSlug] = useState(post.slug);
@@ -36,6 +39,8 @@ export function PostEditor({ post, justCreated }: { post: P; justCreated?: boole
   const [meta, setMeta] = useState({ t: post.metaTitle, d: post.metaDescription });
   const [tab, setTab] = useState<"write" | "preview">("write");
   const ref = useRef<HTMLTextAreaElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const [imageUpload, setImageUpload] = useState<string | null>(null);
   const f = state.fields ?? {};
   const preview = useMemo(() => (tab === "preview" ? (marked.parse(content.replace(/^::tiktok\s+(\S+)$/gm, "> 🎬 TikTok video: $1"), { async: false }) as string) : ""), [content, tab]);
 
@@ -53,6 +58,22 @@ export function PostEditor({ post, justCreated }: { post: P; justCreated?: boole
       const pos = a + prefix.length + t.before.length + sel.length;
       el.setSelectionRange(pos, pos);
     });
+  }
+
+  /** Uploads a picture to Vercel Blob and inserts it into the post where the cursor is. */
+  async function insertUploadedImage(file: File | undefined) {
+    if (!file) return;
+    if (file.size > UPLOAD_RULES.image.maxMB * 1024 * 1024) return setImageUpload(`Too large (max ${UPLOAD_RULES.image.maxMB} MB)`);
+    setImageUpload("Uploading…");
+    try {
+      const blob = await upload(uploadPathname("image", file.name), file, { access: "public", handleUploadUrl: "/api/blob/upload", clientPayload: "image" });
+      apply({ label: "", title: "", before: `![Describe the image](${blob.url})`, block: true });
+      setImageUpload(null);
+    } catch (e) {
+      setImageUpload((e as Error).message || "Upload failed");
+    } finally {
+      if (imageInput.current) imageInput.current.value = "";
+    }
   }
 
   return (
@@ -89,6 +110,15 @@ export function PostEditor({ post, justCreated }: { post: P; justCreated?: boole
             {tab === "write" && TOOLS.map((t) => (
               <button key={t.label} type="button" title={t.title} onClick={() => apply(t)} className="min-h-9 min-w-9 rounded-lg px-2 text-sm font-semibold hover:bg-ivory">{t.label}</button>
             ))}
+            {tab === "write" && uploads && (
+              <>
+                <input ref={imageInput} type="file" accept={UPLOAD_RULES.image.accept} className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => insertUploadedImage(e.target.files?.[0])} />
+                <button type="button" title="Upload a picture into the post" onClick={() => imageInput.current?.click()} disabled={imageUpload === "Uploading…"} className="min-h-9 rounded-lg px-2 text-sm font-semibold hover:bg-ivory">
+                  {imageUpload === "Uploading…" ? "Uploading…" : "⬆ Upload image"}
+                </button>
+                {imageUpload && imageUpload !== "Uploading…" && <span role="alert" className="text-sm text-[#8a1c1c]">{imageUpload}</span>}
+              </>
+            )}
           </div>
           <label htmlFor="pe-content" className="sr-only">Content</label>
           <textarea id="pe-content" ref={ref} name="content" value={content} onChange={(e) => setContent(e.target.value)} hidden={tab !== "write"}
@@ -109,7 +139,8 @@ export function PostEditor({ post, justCreated }: { post: P; justCreated?: boole
           </section>
           <section className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-5">
             <h2 className="text-lg">Cover image</h2>
-            <div><label className="label" htmlFor="pe-cover">Image link (https://…)</label><input className="input" id="pe-cover" name="coverImage" type="url" defaultValue={post.coverImage} /><FieldError id="pe-cover-e" msg={f.coverImage} /></div>
+            <UploadField name="coverImage" label="Image" kind="image" defaultValue={post.coverImage} uploads={uploads} placeholder="https://…" />
+            <FieldError id="pe-cover-e" msg={f.coverImage} />
             <div><label className="label" htmlFor="pe-alt">Describe the image</label><input className="input" id="pe-alt" name="coverAlt" defaultValue={post.coverAlt} /></div>
           </section>
           <section className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-5">
