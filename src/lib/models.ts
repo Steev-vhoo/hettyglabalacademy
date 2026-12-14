@@ -18,7 +18,10 @@ const userSchema = new Schema(
     country: { type: String, trim: true },
     stage: { type: String, trim: true },
     interests: [{ type: String }],
-    passwordHash: { type: String, required: true, select: false },
+    // Empty for accounts created with "Continue with Google".
+    passwordHash: { type: String, select: false },
+    // Google account id ("sub"), set when the person signs in with Google.
+    googleId: { type: String, unique: true, sparse: true },
     role: { type: String, enum: ["student", "admin"], default: "student", index: true },
     // Set once the student clicks the link in the welcome email. Until then, guest bookings made with this
     // email are not shown in (or cancellable from) the account, since anyone can register with any address.
@@ -33,7 +36,8 @@ export interface UserDoc extends Base {
   country?: string;
   stage?: string;
   interests: string[];
-  passwordHash: string;
+  passwordHash?: string;
+  googleId?: string;
   role: "student" | "admin";
   emailVerified?: boolean;
 }

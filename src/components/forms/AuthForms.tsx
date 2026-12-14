@@ -7,12 +7,15 @@ import { initialState } from "@/actions/types";
 import { programs } from "@/lib/programs";
 import { Notice } from "../ui";
 import { FieldError, SubmitButton } from "./SubmitButton";
+import { GoogleButton } from "./GoogleButton";
 
-export function LoginForm({ next }: { next?: string }) {
+export function LoginForm({ next, google, notice }: { next?: string; google?: boolean; notice?: string }) {
   const [state, action] = useActionState(login, initialState);
   return (
     <form action={action} className="flex flex-col gap-5">
+      {notice && !state.error && <Notice tone="error">{notice}</Notice>}
       {state.error && <Notice tone="error">{state.error}</Notice>}
+      {google && <GoogleButton next={next} />}
       <input type="hidden" name="next" value={next ?? ""} />
       <div>
         <label className="label" htmlFor="l-email">Email</label>
@@ -31,12 +34,13 @@ export function LoginForm({ next }: { next?: string }) {
   );
 }
 
-export function RegisterForm({ next }: { next?: string }) {
+export function RegisterForm({ next, google }: { next?: string; google?: boolean }) {
   const [state, action] = useActionState(register, initialState);
   const f = state.fields ?? {};
   return (
     <form action={action} className="flex flex-col gap-5" noValidate>
       {state.error && <Notice tone="error">{state.error}</Notice>}
+      {google && <GoogleButton next={next} label="Sign up with Google" />}
       <input type="hidden" name="next" value={next ?? ""} />
       <div className="grid gap-5 sm:grid-cols-2">
         <div className="sm:col-span-2">

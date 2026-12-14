@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { RegisterForm } from "@/components/forms/AuthForms";
 import { Check } from "@/components/icons";
+import { googleEnabled } from "@/lib/google";
 
 export const metadata: Metadata = {
   title: "Student Registration",
@@ -24,7 +25,7 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
           </ul>
         </div>
         <div className="rounded-3xl bg-white p-8 shadow-sm sm:p-10">
-          <RegisterForm next={next} />
+          <RegisterForm next={next} google={googleEnabled()} />
         </div>
       </div>
     </section>

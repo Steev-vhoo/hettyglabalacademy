@@ -60,3 +60,23 @@ export async function verifyEmailToken(token: string): Promise<{ sub: string; em
     return null;
   }
 }
+
+/* ---------- Google sign-in: short-lived state kept in a cookie between leaving for Google and coming back ---------- */
+
+export const GOOGLE_STATE_COOKIE = "hga_google";
+export type GoogleFlow = { state: string; verifier: string; nonce: string; next: string };
+
+export async function signGoogleFlow(f: GoogleFlow) {
+  return new SignJWT({ purpose: "google-flow", ...f }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("10m").sign(key());
+}
+
+export async function verifyGoogleFlow(token: string | undefined): Promise<GoogleFlow | null> {
+  if (!token) return null;
+  try {
+    const { payload: p } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
+    if (p.purpose !== "google-flow" || typeof p.state !== "string" || typeof p.verifier !== "string" || typeof p.nonce !== "string") return null;
+    return { state: p.state, verifier: p.verifier, nonce: p.nonce, next: typeof p.next === "string" ? p.next : "" };
+  } catch {
+    return null;
+  }
+}
