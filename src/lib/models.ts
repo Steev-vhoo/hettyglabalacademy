@@ -20,6 +20,9 @@ const userSchema = new Schema(
     interests: [{ type: String }],
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ["student", "admin"], default: "student", index: true },
+    // Set once the student clicks the link in the welcome email. Until then, guest bookings made with this
+    // email are not shown in (or cancellable from) the account, since anyone can register with any address.
+    emailVerified: { type: Boolean, default: false },
   },
   { timestamps: true },
 );
@@ -32,6 +35,7 @@ export interface UserDoc extends Base {
   interests: string[];
   passwordHash: string;
   role: "student" | "admin";
+  emailVerified?: boolean;
 }
 export const User = model<UserDoc>("User", userSchema);
 
@@ -123,6 +127,8 @@ const bookingSchema = new Schema(
     slotKey: { type: String },
     holdExpiresAt: Date,
     status: { type: String, enum: BOOKING_STATUSES, default: "pending", index: true },
+    // Who cancelled it: "system" (abandoned checkout / expired hold) may be revived by a late payment; "student" and "admin" may not.
+    cancelledBy: { type: String, enum: ["system", "student", "admin"] },
     payment: {
       provider: { type: String, enum: ["none", "paystack", "stripe"], default: "none" },
       amount: { type: Number, default: 0 },
@@ -154,6 +160,7 @@ export interface BookingDoc extends Base {
   slotKey?: string;
   holdExpiresAt?: Date;
   status: BookingStatus;
+  cancelledBy?: "system" | "student" | "admin";
   payment: {
     provider: "none" | "paystack" | "stripe";
     amount: number;

@@ -36,3 +36,27 @@ export async function verifySession(token: string | undefined): Promise<Session 
     return null;
   }
 }
+
+/* ---------- Email verification links ---------- */
+
+const VERIFY_PURPOSE = "verify-email";
+
+/** A signed, expiring link token proving the holder received mail at `email`. */
+export async function signEmailToken(sub: string, email: string) {
+  return new SignJWT({ purpose: VERIFY_PURPOSE, email })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(sub)
+    .setIssuedAt()
+    .setExpirationTime("2d")
+    .sign(key());
+}
+
+export async function verifyEmailToken(token: string): Promise<{ sub: string; email: string } | null> {
+  try {
+    const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
+    if (payload.purpose !== VERIFY_PURPOSE || !payload.sub || typeof payload.email !== "string") return null;
+    return { sub: payload.sub, email: payload.email };
+  } catch {
+    return null;
+  }
+}

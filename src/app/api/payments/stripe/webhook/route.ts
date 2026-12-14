@@ -27,7 +27,7 @@ export async function POST(req: Request) {
     await db();
     await Booking.updateOne(
       { "payment.reference": reference, status: "pending_payment" },
-      { $set: { status: "cancelled", adminNotes: "Checkout expired — slot released." }, $unset: { slotKey: 1 } },
+      { $set: { status: "cancelled", cancelledBy: "system", adminNotes: "Checkout expired — slot released." }, $unset: { slotKey: 1 } },
     );
   }
   return new Response("ok");

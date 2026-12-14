@@ -7,19 +7,21 @@ import { money, STATUS_LABEL } from "@/lib/format";
 import { logout } from "@/actions/auth";
 import { cancelMyBooking } from "@/actions/booking";
 import { Notice, StatusPill } from "@/components/ui";
+import { ResendVerification } from "@/components/forms/ResendVerification";
+import { myBookingsFilter } from "@/lib/booking";
 import { LocalTime } from "@/components/LocalTime";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "My account", robots: { index: false } };
 
-export default async function AccountPage({ searchParams }: { searchParams: Promise<{ welcome?: string; cancelled?: string }> }) {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ welcome?: string; cancelled?: string; verify?: string }> }) {
   const session = await requireUser("/account");
   const sp = await searchParams;
   await db();
-  const [user, bookings] = await Promise.all([
-    User.findById(session.sub).lean<UserDoc>(),
-    Booking.find({ $or: [{ user: session.sub }, { email: session.email }] }).sort({ startsAt: -1, createdAt: -1 }).limit(100).lean<BookingDoc[]>(),
-  ]);
+  const user = await User.findById(session.sub).lean<UserDoc>();
+  const bookings = user
+    ? await Booking.find({ $or: myBookingsFilter(user) }).sort({ startsAt: -1, createdAt: -1 }).limit(100).lean<BookingDoc[]>()
+    : [];
   const now = Date.now();
   const upcoming = bookings.filter((b) => b.status !== "cancelled" && (!b.startsAt || b.startsAt.getTime() > now));
   const past = bookings.filter((b) => !upcoming.includes(b));
@@ -58,6 +60,9 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         </div>
         {sp.welcome && <Notice tone="success">Welcome! Your student account is ready.</Notice>}
         {sp.cancelled && <Notice>Your booking was cancelled.</Notice>}
+        {sp.verify === "ok" && <Notice tone="success">Thank you — your email is confirmed.</Notice>}
+        {sp.verify === "invalid" && <Notice tone="error">That confirmation link is invalid or has expired. Send a new one below.</Notice>}
+        {user && user.role === "student" && !user.emailVerified && <ResendVerification email={user.email} />}
         <div className="rounded-3xl bg-white p-6 sm:p-8">
           <h2 className="mb-2 text-2xl">Upcoming</h2>
           {upcoming.length ? <ul>{upcoming.map((b) => <Row key={String(b._id)} b={b} />)}</ul> : <p className="py-4 text-muted">No upcoming bookings. <Link href="/book">Book a session</Link>.</p>}

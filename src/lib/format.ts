@@ -1,3 +1,5 @@
+import { isFree, positive, type Priced } from "./pricing";
+
 export function money(minor: number | null | undefined, currency: string) {
   if (minor == null) return "";
   if (minor === 0) return "Free";
@@ -26,3 +28,9 @@ export const STATUS_LABEL: Record<string, string> = {
   completed: "Completed",
   cancelled: "Cancelled",
 };
+
+/** "GHS 300.00 · $60.00", only the currencies the service is sold in, or "Free". */
+export const priceLabel = (s: Priced) =>
+  isFree(s)
+    ? "Free"
+    : [positive(s.priceGHS) && money(s.priceGHS, "GHS"), positive(s.priceCAD) && money(s.priceCAD, "CAD")].filter(Boolean).join(" · ");

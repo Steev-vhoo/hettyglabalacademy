@@ -21,3 +21,6 @@ export async function db() {
 
 /** True when a database is configured — lets public pages render without one during setup/builds. */
 export const hasDb = () => Boolean(process.env.MONGODB_URI);
+
+/** MongoDB duplicate-key error (a unique index such as Booking.slotKey rejected the write). */
+export const isDuplicateKey = (e: unknown) => (e as { code?: number } | null)?.code === 11000;

@@ -4,9 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { db, isDuplicateKey } from "@/lib/db";
 import { ACADEMIES, Booking, BOOKING_STATUSES, Message, POST_CATEGORIES, Post, Resource, RESOURCE_CATEGORIES, Service, Settings, Video } from "@/lib/models";
-import { notifyBooking } from "@/lib/booking";
+import { notifyBooking, overlappingBookings } from "@/lib/booking";
 import { slugify } from "@/lib/format";
 import { hhmmToMinutes } from "@/lib/slots";
 import { resolveTikTokUrl, tiktokId, tiktokTitle } from "@/lib/tiktok";
@@ -43,12 +43,23 @@ export async function updateBooking(_: FormState, form: FormData): Promise<FormS
   b.status = d.status;
   b.meetingLink = d.meetingLink || undefined;
   b.adminNotes = d.adminNotes;
-  if (d.status === "cancelled") b.slotKey = undefined;
-  else if (b.startsAt && !b.slotKey) b.slotKey = b.startsAt.toISOString();
+  const slotTaken = { error: "That time is now held by another booking. Cancel or move the other booking first." };
+  if (d.status === "cancelled") {
+    b.slotKey = undefined;
+    if (before !== "cancelled") b.cancelledBy = "admin";
+  } else {
+    b.cancelledBy = undefined;
+    if (b.startsAt && !b.slotKey) {
+      // Re-opening a booking whose slot was released: the time must still be free (not just the exact start).
+      if ((await overlappingBookings(b)).length > 0) return slotTaken;
+      b.slotKey = b.startsAt.toISOString();
+    }
+  }
   try {
     await b.save();
-  } catch {
-    return { error: "That time is now held by another booking. Cancel or move the other booking first." };
+  } catch (e) {
+    if (isDuplicateKey(e)) return slotTaken;
+    throw e;
   }
   if (d.notify && before !== d.status && (d.status === "confirmed" || d.status === "cancelled")) {
     await notifyBooking(b.toObject(), d.status);

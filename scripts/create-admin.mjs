@@ -19,7 +19,7 @@ const email = ADMIN_EMAIL.trim().toLowerCase();
 const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 12);
 await users.updateOne(
   { email },
-  { $set: { name: ADMIN_NAME, email, passwordHash, role: "admin", updatedAt: new Date() }, $setOnInsert: { createdAt: new Date(), interests: [] } },
+  { $set: { name: ADMIN_NAME, email, passwordHash, role: "admin", emailVerified: true, updatedAt: new Date() }, $setOnInsert: { createdAt: new Date(), interests: [] } },
   { upsert: true },
 );
 await users.createIndex({ email: 1 }, { unique: true });
