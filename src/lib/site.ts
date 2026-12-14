@@ -12,15 +12,17 @@ export const site = {
   vision:
     "To become a globally recognized educational and mentorship institution, bridging knowledge, opportunity and professional development across borders.",
   url: (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, ""),
-  email: process.env.NEXT_PUBLIC_CONTACT_EMAIL || "info@hettyglobalacademy.com",
-  // Harriet's WhatsApp: +1 (778) 682-6414. NEXT_PUBLIC_WHATSAPP_NUMBER overrides it.
-  whatsapp: (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "17786826414").replace(/\D/g, ""),
+  // Contact details are fixed here on purpose, not read from Vercel environment variables: an old value left in
+  // Vercel (e.g. NEXT_PUBLIC_CONTACT_EMAIL) would otherwise override them on every deploy. Change them here.
+  email: "info@hettyglobalacademy.com",
+  // WhatsApp: +1 (778) 682-6414, digits only for wa.me links.
+  whatsapp: "17786826414",
   founder: { name: "Harriet K", title: "Registered Nurse · Founder & CEO" },
   social: {
     tiktokHandle: process.env.NEXT_PUBLIC_TIKTOK_HANDLE || "stylenurse1",
     // Academy (business) account, and Harriet's own account.
-    instagram: process.env.NEXT_PUBLIC_INSTAGRAM_URL || "https://www.instagram.com/hettyglobalacademy/",
-    instagramPersonal: process.env.NEXT_PUBLIC_INSTAGRAM_PERSONAL_URL || "https://www.instagram.com/rn_hetty/",
+    instagram: "https://www.instagram.com/hettyglobalacademy/",
+    instagramPersonal: "https://www.instagram.com/rn_hetty/",
     facebook: process.env.NEXT_PUBLIC_FACEBOOK_URL || "",
   },
 };

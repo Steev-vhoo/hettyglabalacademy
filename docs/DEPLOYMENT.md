@@ -85,7 +85,7 @@ Confirmation and notification emails use SMTP. Any provider works: Google Worksp
 - [ ] Real services and prices in *Admin → Services*; example services deleted or hidden
 - [ ] Availability and timezone set in *Admin → Availability*
 - [ ] Paystack and/or Stripe **live** keys and webhooks set; one real low-value test payment made and refunded
-- [ ] WhatsApp buttons open a chat with +1 (778) 682-6414 (change it with `NEXT_PUBLIC_WHATSAPP_NUMBER` if the number changes)
+- [ ] Contact details correct on the live site (`/api/health` → `contact`): info@hettyglobalacademy.com, WhatsApp +1 (778) 682-6414, both Instagram accounts. They are set in `src/lib/site.ts`; old `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_WHATSAPP_NUMBER` and `NEXT_PUBLIC_INSTAGRAM_*` variables in Vercel are ignored and can be deleted
 - [ ] Popular TikTok videos added in *Admin → TikTok videos*
 - [ ] Privacy policy and booking terms reviewed (pages are marked *Draft*)
 - [ ] Site submitted in Google Search Console with `https://yourdomain.com/sitemap.xml`
