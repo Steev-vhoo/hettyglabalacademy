@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { nav, site, tiktokProfileUrl, whatsappLink } from "@/lib/site";
+import { nav, site, socialLinks, whatsappLink } from "@/lib/site";
 import { Logo } from "./Logo";
 import { Chat, Close, Menu } from "./icons";
 
@@ -27,11 +27,7 @@ export function Header() {
   }, []);
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   const account = me.isAdmin ? { href: "/admin", label: "Dashboard" } : me.signedIn ? { href: "/account", label: "My account" } : { href: "/login", label: "Sign in" };
-  const socials = [
-    { href: tiktokProfileUrl, label: "TikTok" },
-    site.social.instagram && { href: site.social.instagram, label: "Instagram" },
-    site.social.facebook && { href: site.social.facebook, label: "Facebook" },
-  ].filter(Boolean) as { href: string; label: string }[];
+  const socials = socialLinks;
 
   return (
     <>
@@ -40,12 +36,12 @@ export function Header() {
         <div className="container-x flex items-stretch justify-between gap-6">
           <div className="flex items-center gap-6 py-2.5">
             <a href={`mailto:${site.email}`} className="text-white/90 no-underline hover:text-white">{site.email}</a>
-            <a href={whatsappLink()} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-white/90 no-underline hover:text-white"><Chat className="size-4 text-gold" />WhatsApp us</a>
-            <span className="text-white/70">Online · Ghana, Africa, Canada &amp; worldwide</span>
+            <a href={whatsappLink()} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 whitespace-nowrap text-white/90 no-underline hover:text-white"><Chat className="size-4 text-gold" />WhatsApp us</a>
+            <span className="hidden text-white/70 xl:inline">Online · Ghana, Africa, Canada &amp; worldwide</span>
           </div>
           <div className="my-1.5 flex items-center gap-4 rounded-full bg-gold px-5 text-charcoal">
             <span className="font-semibold">Follow</span>
-            {socials.map((s) => <a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer" className="font-medium text-charcoal no-underline hover:underline">{s.label}</a>)}
+            {socials.map((s) => <a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer" className="whitespace-nowrap font-medium text-charcoal no-underline hover:underline">{s.label}</a>)}
           </div>
         </div>
       </div>

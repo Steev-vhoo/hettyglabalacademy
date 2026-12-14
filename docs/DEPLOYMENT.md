@@ -58,7 +58,7 @@ Confirmation and notification emails use SMTP. Any provider works: Google Worksp
 - [ ] Real services and prices in *Admin → Services*; example services deleted or hidden
 - [ ] Availability and timezone set in *Admin → Availability*
 - [ ] Paystack and/or Stripe **live** keys and webhooks set; one real low-value test payment made and refunded
-- [ ] `NEXT_PUBLIC_WHATSAPP_NUMBER` set (WhatsApp button falls back to the contact page until then)
+- [ ] WhatsApp buttons open a chat with +1 (778) 682-6414 (change it with `NEXT_PUBLIC_WHATSAPP_NUMBER` if the number changes)
 - [ ] Popular TikTok videos added in *Admin → TikTok videos*
 - [ ] Privacy policy and booking terms reviewed (pages are marked *Draft*)
 - [ ] Site submitted in Google Search Console with `https://yourdomain.com/sitemap.xml`
