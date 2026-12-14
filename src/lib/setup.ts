@@ -6,6 +6,7 @@ import { blobEnabled } from "./blob";
 import { googleEnabled } from "./google";
 import { paymentsEnabled } from "./payments";
 import { site } from "./site";
+import { adminLoginEmail, adminPasswordState, ADMIN_PASSWORD_MIN } from "./admin-login";
 
 export type Check = { key: string; label: string; ok: boolean; required: boolean; detail: string; fix?: string };
 
@@ -60,10 +61,11 @@ export async function setupStatus(): Promise<Check[]> {
     detail: site.url,
     fix: "Vercel → Environment Variables → NEXT_PUBLIC_SITE_URL = https://hettyglobalacademy.com, then Redeploy.",
   });
+  const pw = adminPasswordState();
   add({
-    key: "admin", label: "Admin email (ADMIN_EMAIL)", required: true, ok: Boolean(process.env.ADMIN_EMAIL),
-    detail: process.env.ADMIN_EMAIL ? "Set" : "Missing",
-    fix: "Vercel → Environment Variables → ADMIN_EMAIL = Harriet's Google email, then Redeploy.",
+    key: "admin", label: "Admin login (ADMIN_EMAIL + ADMIN_PASSWORD)", required: true, ok: Boolean(adminLoginEmail()) && pw === "ok",
+    detail: !adminLoginEmail() ? "ADMIN_EMAIL missing" : pw === "missing" ? "ADMIN_PASSWORD missing" : pw === "short" ? `ADMIN_PASSWORD shorter than ${ADMIN_PASSWORD_MIN} characters — admin sign-in refused` : "Set",
+    fix: `Vercel → Settings → Environment Variables → ADMIN_EMAIL = the admin's email, ADMIN_PASSWORD = a password of ${ADMIN_PASSWORD_MIN}+ characters (tick “Sensitive”), then Redeploy. To change the password later, edit ADMIN_PASSWORD and Redeploy.`,
   });
   add({
     key: "google", label: "Sign in with Google", required: false, ok: googleEnabled(),

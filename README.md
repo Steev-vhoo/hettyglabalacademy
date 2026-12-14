@@ -26,7 +26,7 @@ npm install
 vercel env pull .env.local   # or: cp .env.example .env.local and fill in DATABASE_URL etc. (see docs/DEPLOYMENT.md)
 npm run db:migrate           # create / update the database tables
 npm run seed                 # starter services + default availability (example prices!)
-npm run create-admin         # creates Harriet's admin login from ADMIN_EMAIL / ADMIN_PASSWORD
+# Admin login: ADMIN_EMAIL + ADMIN_PASSWORD in .env.local (12+ characters) open /admin
 npm run dev                  # http://localhost:3000
 ```
 

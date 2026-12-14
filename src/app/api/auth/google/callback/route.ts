@@ -7,6 +7,7 @@ import { GOOGLE_STATE_COOKIE, SESSION_COOKIE, signSession, verifyGoogleFlow } fr
 import { sessionCookieOptions } from "@/lib/auth";
 import { sendMail } from "@/lib/mail";
 import { site } from "@/lib/site";
+import { isAdminLoginEmail } from "@/lib/admin-login";
 
 export const dynamic = "force-dynamic";
 
@@ -31,17 +32,19 @@ export async function GET(req: NextRequest) {
   });
   if (!profile) return fail("google");
 
-  let user = await findOrCreateUser(profile);
-  // The academy's admin: whoever signs in with Google as ADMIN_EMAIL (set in Vercel) gets the dashboard.
-  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  if (adminEmail && user.email === adminEmail && user.role !== "admin") {
-    [user] = await db().update(users).set({ role: "admin" }).where(eq(users.id, user.id)).returning();
-  }
+  // Google is for students. The admin dashboard is opened only with email + the designated password.
+  if (isAdminLoginEmail(profile.email)) return fail("google-admin");
+  const [existing] = await db().select({ role: users.role }).from(users).where(eq(users.email, profile.email)).limit(1);
+  if (existing?.role === "admin") return fail("google-admin");
+  const user = await findOrCreateUser(profile);
+  if (user.role === "admin") return fail("google-admin");
   // Google has verified this email, so bookings made earlier as a guest with it belong to this person.
   await db().update(bookings).set({ userId: user.id }).where(and(eq(bookings.email, user.email), isNull(bookings.userId)));
-  const session = { sub: user.id, role: user.role === "admin" ? ("admin" as const) : ("student" as const), name: user.name, email: user.email };
+  const session = { sub: user.id, role: "student" as const, name: user.name, email: user.email };
 
-  const res = NextResponse.redirect(`${site.url}${flow.next || (user.role === "admin" ? "/admin" : "/account")}`);
+  // Never land a student on the admin area.
+  const next = flow.next && !flow.next.startsWith("/admin") ? flow.next : "/account";
+  const res = NextResponse.redirect(`${site.url}${next}`);
   res.cookies.set(SESSION_COOKIE, await signSession(session), sessionCookieOptions());
   res.cookies.delete({ name: GOOGLE_STATE_COOKIE, path: "/api/auth/google" });
   return res;
@@ -50,8 +53,12 @@ export async function GET(req: NextRequest) {
 async function findOrCreateUser(p: { sub: string; email: string; name: string }): Promise<UserDoc> {
   const [byGoogle] = await db().select().from(users).where(eq(users.googleId, p.sub)).limit(1);
   if (byGoogle) return byGoogle;
-  // Same email as an existing account (including Harriet's admin account): link Google to it.
-  const [linked] = await db().update(users).set({ googleId: p.sub, emailVerified: true }).where(eq(users.email, p.email)).returning();
+  // Same email as an existing student account: link Google to it. (Admin accounts are refused before this.)
+  const [linked] = await db()
+    .update(users)
+    .set({ googleId: p.sub, emailVerified: true })
+    .where(and(eq(users.email, p.email), eq(users.role, "student")))
+    .returning();
   if (linked) return linked;
   try {
     const [created] = await db().insert(users).values({ name: p.name, email: p.email, googleId: p.sub, role: "student", emailVerified: true }).returning();

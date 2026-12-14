@@ -33,9 +33,9 @@ Both are added from inside the Vercel project (step 3), so they're billed and ma
 Steps on Vercel:
 1. Push this project to a GitHub repository owned by the academy.
 2. vercel.com → *Add New Project* → import the repo.
-3. Add Neon and Blob (step 2), then every other variable from `.env.example` under *Settings → Environment Variables* (`DATABASE_URL` and `BLOB_READ_WRITE_TOKEN` are added for you). Set `NEXT_PUBLIC_SITE_URL` to `https://yourdomain.com` and `ADMIN_EMAIL` to Harriet's email address.
+3. Add Neon and Blob (step 2), then every other variable from `.env.example` under *Settings → Environment Variables* (`DATABASE_URL` and `BLOB_READ_WRITE_TOKEN` are added for you). Set `NEXT_PUBLIC_SITE_URL` to `https://yourdomain.com`, and `ADMIN_EMAIL` + `ADMIN_PASSWORD` for the admin login (step 5).
 4. Deploy, then *Settings → Domains* → add the domain and follow the DNS instructions.
-5. **Admin login:** with Google sign-in set up (below), Harriet signs in with Google using the `ADMIN_EMAIL` address and gets the dashboard straight away. Without Google sign-in, run `npm run create-admin` once (with `ADMIN_PASSWORD` set) from a computer, as in step 6.
+5. **Admin login:** the dashboard is opened at `/admin` (or `/login`) with `ADMIN_EMAIL` and the designated `ADMIN_PASSWORD` — at least 12 characters; tick *Sensitive* when adding it in Vercel. To change the password, edit `ADMIN_PASSWORD` and redeploy. Google sign-in never opens the dashboard, and the admin email can't be registered as a student account. (`npm run create-admin` can still add a separate admin with a stored password.)
 6. **Check the setup:** open `https://yourdomain.com/api/health`. It lists what's connected (yes/no only, never a key) and `"version"`, the commit the live site is running; if that isn't the latest commit on `main`, the domain is serving an old deployment. Signed in as admin, the dashboard overview shows the same checklist with how to fix each item.
 7. **Starter content:** in the dashboard, *Services & courses* → **Add starter services** (example prices — edit them). Or on a computer with the project, run `vercel env pull .env.local` (copies the Vercel settings, including `DATABASE_URL`), then `npm run seed` (adds starter services with **example** prices, the usual 8–9 am Ghana-time availability, and three popular @stylenurse1 TikTok videos). Services, prices and hours can also be entered by hand in the dashboard instead.
 
@@ -50,7 +50,7 @@ Students (and Harriet) can sign in with their Google account instead of a passwo
    - `http://localhost:3000/api/auth/google/callback` (for local development)
 4. Copy the client ID into `GOOGLE_CLIENT_ID` and the client secret into `GOOGLE_CLIENT_SECRET` in Vercel, then redeploy.
 
-How it works: the first time someone continues with Google, a student account is created with their Google name and email (Google has already verified the email, so any bookings they made earlier as a guest appear in their account). If an account with that email already exists, including Harriet's admin account, Google is linked to it and signs into it.
+How it works: students can either register with an email and password, or continue with Google. The first time someone continues with Google, a student account is created with their Google name and email (Google has already verified the email, so any bookings they made earlier as a guest appear in their account). If a student account with that email already exists, Google is linked to it. Google sign-in is for students only: it is refused for the admin email and any admin account.
 
 Note: Google only accepts the exact addresses listed in step 3, so on Vercel preview deployments (`*.vercel.app` links) the Google button won't work; use the production domain or email and password there.
 
@@ -81,7 +81,7 @@ Confirmation and notification emails use SMTP. Any provider works: Google Worksp
 - [ ] `AUTH_SECRET` set to a fresh random value (`openssl rand -base64 48`)
 - [ ] Neon and Blob added in Vercel *Storage* (`DATABASE_URL` and `BLOB_READ_WRITE_TOKEN` present); a deploy has run its migrations
 - [ ] Google sign-in: consent screen *In production*, redirect URI added, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` set; tried once with a personal Google account
-- [ ] `ADMIN_EMAIL` set and Harriet can open /admin (via Google, or `npm run create-admin`, then remove `ADMIN_PASSWORD`)
+- [ ] `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters, *Sensitive*) set, and Harriet can open /admin with them
 - [ ] Real services and prices in *Admin → Services*; example services deleted or hidden
 - [ ] Availability and timezone set in *Admin → Availability*
 - [ ] Paystack and/or Stripe **live** keys and webhooks set; one real low-value test payment made and refunded

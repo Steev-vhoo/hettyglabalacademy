@@ -9,6 +9,7 @@ import { users } from "@/lib/models";
 import { endSession, getSession, startSession } from "@/lib/auth";
 import { signEmailToken } from "@/lib/session";
 import { safeNext } from "@/lib/safe-next";
+import { adminPasswordMatches, adminPasswordState, isAdminLoginEmail } from "@/lib/admin-login";
 import { rateLimited } from "@/lib/ratelimit";
 import { sendMail } from "@/lib/mail";
 import { site } from "@/lib/site";
@@ -45,6 +46,8 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   const { password, consent: _consent, ...data } = parsed.data;
 
   const exists = { error: "An account with this email already exists.", fields: { email: "Already registered — sign in instead" } };
+  // The admin's address is reserved for the dashboard login.
+  if (isAdminLoginEmail(data.email)) return exists;
   let user;
   try {
     [user] = await db()
@@ -69,10 +72,28 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   // Also limit per account, so guessing one password from many addresses is slowed down too.
   if (await rateLimited("login-account", 20, 15 * 60_000, email)) return { error: "Too many sign-in attempts. Please wait 15 minutes." };
 
+  const wrong = { error: "Email or password is incorrect." };
+
+  // The admin: ADMIN_EMAIL + the designated ADMIN_PASSWORD from Vercel. Only that password opens it.
+  if (isAdminLoginEmail(email) && adminPasswordState() !== "missing") {
+    if (adminPasswordState() === "short") console.error("[login] ADMIN_PASSWORD in Vercel is shorter than 12 characters, so admin sign-in is refused.");
+    if (!adminPasswordMatches(password)) return wrong;
+    const name = process.env.ADMIN_NAME?.trim() || "Harriet K";
+    const [admin] = await db()
+      .insert(users)
+      .values({ name, email, role: "admin", emailVerified: true })
+      // Whatever the account was before (e.g. someone registered this address as a student), it is now the admin's,
+      // opened only by ADMIN_PASSWORD: no stored password, no Google link.
+      .onConflictDoUpdate({ target: users.email, set: { name, role: "admin", emailVerified: true, passwordHash: null, googleId: null } })
+      .returning();
+    await startSession({ sub: admin.id, role: "admin", name: admin.name, email: admin.email });
+    redirect(safeNext(form.get("next")) || "/admin");
+  }
+
   const [user] = await db().select().from(users).where(eq(users.email, email)).limit(1);
   // Compare against a dummy hash when the user doesn't exist, so timing doesn't reveal which emails are registered.
   const ok = await bcrypt.compare(password, user?.passwordHash ?? "$2b$12$Zz8204AtOzoCRpxxgBKmfu5CSDLcKSBkqrwtPmOKem6t4iitDo3lW");
-  if (!user || !ok) return { error: "Email or password is incorrect." };
+  if (!user || !ok) return wrong;
 
   await startSession({ sub: user.id, role: user.role === "admin" ? "admin" : "student", name: user.name, email: user.email });
   redirect(safeNext(form.get("next")) || (user.role === "admin" ? "/admin" : "/account"));
