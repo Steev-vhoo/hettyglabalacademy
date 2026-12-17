@@ -68,8 +68,9 @@ export default async function BookPage({ searchParams }: Props) {
     <>
       <PageHero title="Book a session" intro="Choose a service and a time that suits you. Everything runs online." />
       <section className="py-14">
-        <div className="container-x grid gap-12 lg:grid-cols-[1fr_340px]">
-          <div>
+        {/* minmax(0,1fr) and min-w-0: the form column fits the screen; wide content inside (the row of days) scrolls instead of stretching the page. */}
+        <div className="container-x grid gap-12 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0">
             {failed ? (
               <Notice tone="error">Online booking is temporarily unavailable. Please <a href={whatsappLink("Hello, I'd like to book a session.")}>message us on WhatsApp</a> to book.</Notice>
             ) : (

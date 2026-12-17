@@ -44,6 +44,10 @@
 }
 
 @layer base {
+  /* Browsers make a fieldset at least as wide as its widest content; let it shrink so wide rows scroll inside it. */
+  fieldset {
+    min-width: 0;
+  }
   html {
     scroll-behavior: smooth;
   }
