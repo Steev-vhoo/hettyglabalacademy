@@ -41,7 +41,7 @@ Steps on Vercel:
 
 ## Sign in with Google
 
-Students (and Harriet) can sign in with their Google account instead of a password. The button appears once both keys below are set.
+Students can sign in with their Google account instead of a password. (The admin dashboard uses `ADMIN_EMAIL` + `ADMIN_PASSWORD` only.) The button appears once both keys below are set.
 
 1. Go to console.cloud.google.com, signed in with the academy's Google account, and create a project (e.g. "Hetty Global Academy").
 2. *APIs & Services → OAuth consent screen* (Google Auth Platform → *Branding*): user type **External**; app name "Hetty Global Academy"; support email; logo (optional); app home page `https://yourdomain.com`; privacy policy `https://yourdomain.com/privacy`; terms `https://yourdomain.com/terms`; authorised domain `yourdomain.com`. The site only asks for the basic `openid`, `email` and `profile` scopes, so no Google review is needed. Then set the app to **In production** (while it's in *Testing*, only listed test users can sign in).
@@ -50,7 +50,7 @@ Students (and Harriet) can sign in with their Google account instead of a passwo
    - `http://localhost:3000/api/auth/google/callback` (for local development)
 4. Copy the client ID into `GOOGLE_CLIENT_ID` and the client secret into `GOOGLE_CLIENT_SECRET` in Vercel, then redeploy.
 
-How it works: students can either register with an email and password, or continue with Google. The first time someone continues with Google, a student account is created with their Google name and email (Google has already verified the email, so any bookings they made earlier as a guest appear in their account). If a student account with that email already exists, Google is linked to it. Google sign-in is for students only: it is refused for the admin email and any admin account.
+How it works: students can either register with an email and password, or continue with Google. The first time someone continues with Google, a student account is created with their Google name and email (Google has already verified the email, so any bookings they made earlier as a guest appear in their account). If a student account with that email already exists and its email was confirmed, Google is linked to it and the password keeps working. If the email was never confirmed, the account is replaced and is opened with Google from then on, so nobody can keep access by registering someone else's address first. Google sign-in is for students only: it is refused for the admin email and any admin account.
 
 Note: Google only accepts the exact addresses listed in step 3, so on Vercel preview deployments (`*.vercel.app` links) the Google button won't work; use the production domain or email and password there.
 
